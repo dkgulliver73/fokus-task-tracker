@@ -583,6 +583,11 @@
       html:not([data-theme="light"]) .nav #profileNav b{background:#67442e!important;color:#ffe5ce!important}
       html:not([data-theme="light"]) #mobileQuickAdd{background:var(--accent)!important;box-shadow:0 8px 20px #fc6f2044!important}
     }
+    #board .task-list > .drop-marker.ready{border:1.5px dashed var(--accent-hover,#ff914d)!important;border-radius:16px;background:var(--drop-surface,#fc6f2014)!important;box-shadow:none!important}
+    #board .task-list > .drop-marker.ready:after{inset:12% auto 12% 0;width:4px;border-radius:6px;background:var(--accent-hover,#ff914d);animation:none}
+    #board .task-list > .drop-marker.single-column:after{inset:0 3% auto;width:auto;height:3px}
+    body.is-dragging .drag-clone{opacity:.84!important}
+    body.is-dragging #board .card[data-drag]:hover{transform:none}
   </style>
 </head>
 <body class="auth-required booting">
@@ -1236,7 +1241,7 @@ function dbg(msg){
 if(DBG)addEventListener('DOMContentLoaded',()=>dbg('страница загружена'));
 
 /* Пружина Apple-style: duration .5s, bounce .2 → ζ=0.8, ωn=20.9 рад/с */
-const SPRING_K=438,SPRING_C=33.4,LIFT=1.03,TILT_MAX=5,TILT_PER_PX=140,TOUCH_HOLD=250,MOUSE_INTENT=4,TOUCH_INTENT=10,EDGE=64,EDGE_SPEED=14;
+const SPRING_K=438,SPRING_C=33.4,LIFT=.85,TILT_MAX=2,TILT_PER_PX=140,TOUCH_HOLD=250,MOUSE_INTENT=4,TOUCH_INTENT=10,EDGE=64,EDGE_SPEED=14;
 let drag=null,pending=null,justDragged=false;
 function velocityOf(s){if(s.length<2)return{vx:0,vy:0};const a=s[0],b=s[s.length-1],dt=(b.t-a.t)/1000;if(dt<=0)return{vx:0,vy:0};return{vx:(b.x-a.x)/dt,vy:(b.y-a.y)/dt}}
 function onCardPointerDown(e,card){
@@ -1254,8 +1259,8 @@ function onCardPointerDown(e,card){
   window.addEventListener('blur',onSafetyUp);
 }
 function clearNativeSelection(){const selection=window.getSelection&&window.getSelection();if(selection&&selection.rangeCount)selection.removeAllRanges()}
-function onSafetyUp(){dbg('страховка: mouseup/blur');if(pending)return cancelPending();if(drag)endDrag()}
-function onWindowCancel(e){dbg(`pointercancel (жест ${drag?'идёт':'нет'})`);if(pending&&e.pointerId===pending.pointerId)return cancelPending();if(drag&&e.pointerId===drag.pointerId&&drag.touch)endDrag(true)}
+function onSafetyUp(e){dbg('страховка: mouseup/blur');if(pending)return cancelPending();if(drag)endDrag(e.type==='blur')}
+function onWindowCancel(e){dbg(`pointercancel (жест ${drag?'идёт':'нет'})`);if(pending&&e.pointerId===pending.pointerId)return cancelPending();if(drag&&e.pointerId===drag.pointerId)endDrag(true)}
 function onWindowMove(e){
   if(pending&&e.pointerId===pending.pointerId){
     const dx=e.clientX-pending.sx,dy=e.clientY-pending.sy;
@@ -1277,7 +1282,7 @@ function onWindowMove(e){
 }
 function onWindowUp(e){
   if(pending&&e.pointerId===pending.pointerId)return cancelPending();
-  if(drag&&e.pointerId===drag.pointerId)endDrag();
+  if(drag&&e.pointerId===drag.pointerId){drag.x=e.clientX;drag.y=e.clientY;updateTarget(drag);endDrag()}
 }
 function cancelPending(){if(!pending)return;clearTimeout(pending.timer);pending=null;detachWindow()}
 function detachWindow(){window.removeEventListener('pointermove',onWindowMove);window.removeEventListener('pointerup',onWindowUp);window.removeEventListener('pointercancel',onWindowCancel);window.removeEventListener('mouseup',onSafetyUp);window.removeEventListener('blur',onSafetyUp)}
@@ -1293,11 +1298,20 @@ function startDrag(x,y){
   document.body.appendChild(clone);
   const marker=document.createElement('div');
   marker.className='drop-marker';marker.style.height=rect.height+'px';
+  // Measure once, before the placeholder or FLIP transforms change the layout.
+  const box=list.getBoundingClientRect();
+  const slots=Array.from(list.querySelectorAll(':scope > .card'),node=>{
+    const r=node.getBoundingClientRect();
+    return {node,top:node.offsetTop,cx:r.left-box.left+r.width/2,cy:r.top-box.top+r.height/2,bottom:r.bottom-box.top};
+  });
+  const start=slots.findIndex(s=>s.node===card);
+  const vertical=slots.length<2||slots[0].top!==slots[1].top;
+  marker.classList.toggle('single-column',vertical);
   list.insertBefore(marker,card);
   card.classList.add('dragging');
   document.body.classList.add('is-dragging');
   requestAnimationFrame(()=>marker.classList.add('ready'));
-  drag={...p,rect,clone,marker,list,originNext:card.nextElementSibling,x,y,ox:x-rect.left,oy:y-rect.top,scale:1,tilt:0,samples:[{x,y,t:performance.now()}],day:null,moved:false,raf:0};
+  drag={...p,rect,clone,marker,list,slots,start,slot:start,vertical,x,y,ox:x-rect.left,oy:y-rect.top,scale:1,tilt:0,samples:[{x,y,t:performance.now()}],day:null,raf:0};
   drag.raf=requestAnimationFrame(dragFrame);
 }
 function dragFrame(){
@@ -1326,22 +1340,20 @@ function updateTarget(d){
   const el=document.elementFromPoint(d.x,d.y);
   const day=el&&el.closest?el.closest('#days [data-date]'):null;
   if(day!==d.day){$$('.days .drop-target').forEach(b=>b.classList.remove('drop-target'));if(day)day.classList.add('drop-target');d.day=day}
-  if(day)return;
-  const col=el&&el.closest?el.closest('.column'):null;
-  $$('.column').forEach(c=>c.classList.toggle('drag-over',c===col));
-  if(!col)return;
-  const list=col.querySelector('.task-list');if(!list)return;
-  const cards=[...list.querySelectorAll(':scope > .card:not(.dragging)')];
-  const before=cards.find(c=>{const r=c.getBoundingClientRect();const sameRow=d.y>=r.top&&d.y<=r.bottom;return d.y<r.top||(sameRow&&d.x<r.left+r.width/2)});
-  placeMarker(list,before||list.querySelector(':scope > .quick-add'));
-}
-function placeMarker(list,before){
-  const anchor=before&&before.parentElement===list?before:list.querySelector(':scope > .quick-add');
-  if(drag.marker.parentElement===list&&drag.marker.nextElementSibling===anchor)return;
-  drag.moved=true;
+  const box=d.list.getBoundingClientRect(),x=d.x-box.left,y=d.y-box.top;
+  d.valid=!day&&el?.closest('.task-list')===d.list&&y<=d.slots.at(-1).bottom+16;
+  const slot=d.valid?insertionSlot(d.slots,d.start,d.vertical,x,y):d.start;
+  if(slot===d.slot)return;
+  const anchor=d.slots[slot+(slot>=d.start?1:0)]?.node||d.list.querySelector(':scope > .quick-add');
   const old=cardPositions();
-  list.insertBefore(drag.marker,anchor||null);
-  animateGridFrom(old,220);
+  d.list.insertBefore(d.marker,anchor);
+  d.slot=slot;
+  animateGridFrom(old,250);
+}
+function insertionSlot(slots,start,vertical,x,y){
+  const row=slots.reduce((a,b)=>Math.abs(b.cy-y)<Math.abs(a.cy-y)?b:a);
+  return slots.filter((r,i)=>i!==start&&(vertical?y>=r.cy:
+    r.top<row.top||(r.top===row.top&&x>=r.cx))).length;
 }
 function endDrag(cancelled){
   dbg('жест завершён'+(cancelled?' (отмена)':''));
@@ -1355,24 +1367,27 @@ function endDrag(cancelled){
   const moving=tasks.find(t=>t.id===d.id);
   if(!moving){d.clone.remove();d.marker.remove();d.card.classList.remove('dragging');return}
   const before=cardPositions();
-  if(!cancelled&&d.day){
-    tasks=tasks.filter(t=>t.id!==d.id);const moved=isPlanningTask(moving)?replanPlanningTask(moving,moving.date,d.day.dataset.date,'drag'):rescheduleTask(moving,d.day.dataset.date,'drag');if(moved.seriesId&&moving.date!==moved.date)moved.templateDetached=true;tasks.push(moved);activeDate=moved.date;
-  }else if(!cancelled){
-    const next=d.marker.nextElementSibling;
-    const beforeId=next&&next.classList.contains('card')?Number(next.dataset.id):null;
-    const col=d.marker.closest('.column');
-    const rest=tasks.filter(t=>t.id!==d.id);
-    const moved=col?(isPlanningTask(moving)?replanPlanningTask(moving,moving.date,col.dataset.date,'drag'):rescheduleTask(moving,col.dataset.date,'drag')):touchTask(moving);
+  const destination=d.day?.dataset.date;
+  const transfer=!cancelled&&destination&&destination!==activeDate;
+  const reorder=!cancelled&&d.valid&&d.slot!==d.start;
+  if(transfer){
+    const moved=isPlanningTask(moving)?replanPlanningTask(moving,activeDate,destination,'drag'):rescheduleTask(moving,destination,'drag');
     if(moved.seriesId&&moving.date!==moved.date)moved.templateDetached=true;
-    let at;
-    if(beforeId!==null)at=rest.findIndex(t=>t.id===beforeId);
-    else{const idx=rest.map((t,i)=>t.date===moving.date?i:-1).filter(i=>i>=0);at=idx.length?idx[idx.length-1]+1:rest.length}
-    rest.splice(Math.max(0,at),0,moved);tasks=rest;
+    tasks=tasks.filter(t=>t.id!==d.id);
+    tasks.push(moved);activeDate=moved.date;
+  }else if(reorder){
+    // Reordering within the visible day must not replan a multi-day task.
+    const anchorId=Number(d.slots[d.slot].node.dataset.id);
+    const at=tasks.findIndex(t=>t.id===anchorId);
+    if(at>=0){
+      tasks=tasks.filter(t=>t.id!==d.id);
+      tasks.splice(at,0,touchTask(moving));
+    }
   }
   d.marker.remove();d.card.classList.remove('dragging');
-  save();renderDays();render();
-  animateGridFrom(before,MOVE_MS);
-  if(d.moved||d.day)justDragged=true;
+  if(transfer||reorder){save();renderDays();render()}
+  animateGridFrom(before,250);
+  justDragged=true;
   setTimeout(()=>justDragged=false,80);
   flyHome(d.clone,from,$(`#board .card[data-id="${d.id}"]`),vx,vy,tilt);
 }
@@ -1397,7 +1412,7 @@ function flyHome(clone,from,target,vx,vy,tilt){
   const landing=clone.animate([
     {transform:startTransform,boxShadow:'0 26px 60px #000b'},
     {transform:endTransform,boxShadow:'0 7px 22px #0004'}
-  ],{duration:190,easing:'cubic-bezier(.2,.82,.25,1)',fill:'forwards'});
+  ],{duration:250,easing:'cubic-bezier(.2,.78,.25,1)',fill:'forwards'});
   landing.onfinish=done;
   setTimeout(done,260);
 }
@@ -1446,7 +1461,7 @@ function homeDragFrame(){
   const d=homeDrag,bounds=d.list.getBoundingClientRect(),panel=$('.home-day-task-list'),panelRect=panel&&panel.getBoundingClientRect();
   /* The clone is a local sorting affordance: it never leaves the active list. */
   const left=Math.max(bounds.left,Math.min(bounds.right-d.rect.width,d.x-d.ox)),top=Math.max(bounds.top,Math.min(bounds.bottom-d.rect.height,d.y-d.oy));
-  d.clone.style.transform=`translate3d(${left-d.rect.left}px,${top-d.rect.top}px,0) rotate(1.5deg) scale(${REDUCED.matches?1:LIFT})`;
+  d.clone.style.transform=`translate3d(${left-d.rect.left}px,${top-d.rect.top}px,0) rotate(1.5deg) scale(${REDUCED.matches?1:1.03})`;
   if(panel&&panelRect){if(d.y<panelRect.top+36)panel.scrollTop-=8;else if(d.y>panelRect.bottom-36)panel.scrollTop+=8}
   const el=document.elementFromPoint(d.x,d.y),list=el&&el.closest&&el.closest('#homeActiveTasks');
   if(list){const rows=[...list.querySelectorAll(':scope > .home-day-task:not(.home-dragging)')],before=rows.find(row=>{const rect=row.getBoundingClientRect();return d.y<rect.top+rect.height/2});placeHomeMarker(list,before||null)}
