@@ -16,17 +16,15 @@ async function render(){if(!mode)return;const requested=mode;if(needAuth())retur
 
 let shopRequest=0, hideShopPassword=null, shopFilter='';
 const shopCities={'64':'Балаково','73':'Ульяновск'};
-function shopCode(address){
-  if(/^\s*влс(?:[\s,.:–—-]|$)/i.test(address))return '64';
-  return /^\s*(?:мг|mg)[\s-]*(64|73)(?!\d)/i.exec(address)?.[1]||'';
+function parseShopAddress(address){
+  const prefix=/^\s*(?:мг|mg)[\s-]*(64|73)(?!\d)[\s,.:–—-]*/i.exec(address);
+  const rest=address.slice(prefix?.[0].length||0);
+  const city=/^\s*(блк|влс|улн|бкл|дмт|ишв|нул)(?:[\s,.:–—-]+|$)/i.exec(rest);
+  const code=city?(/^(блк|влс)$/i.test(city[1])?'64':'73'):prefix?.[1]||'';
+  return {code,title:rest.slice(city?.[0].length||0).trim()};
 }
-function shopTitle(address){
-  const code=shopCode(address);
-  if(!code)return address;
-  const rest=address.replace(/^\s*(?:мг|mg)[\s-]*(64|73)[\s,.:–—-]*/i,'');
-  const prefix=code==='64'?/^\s*(?:блк|влс)(?:[\s,.:–—-]+|$)/i:/^улн(?:[\s,.:–—-]+|$)/i;
-  return rest.replace(prefix,'').trim();
-}
+function shopCode(address){return parseShopAddress(address).code}
+function shopTitle(address){return parseShopAddress(address).title}
 function leaveShops(){
   shopFilter='';
   shopRequest++;

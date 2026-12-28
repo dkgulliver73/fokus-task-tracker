@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../focus-modules.js'),'utf8');
-const {shopCode,shopTitle}=new Function(src.slice(src.indexOf('function shopCode('),src.indexOf('function leaveShops('))+';return {shopCode,shopTitle}')();
+const {shopCode,shopTitle}=new Function(src.slice(src.indexOf('function parseShopAddress('),src.indexOf('function leaveShops('))+';return {shopCode,shopTitle}')();
 test('route by city code and keep the street in card headings',()=>{
   for(const [input,code,title] of [
     ['МГ64 БЛК Тестовая, 12','64','Тестовая, 12'],
@@ -19,4 +19,17 @@ test('route by city code and keep the street in card headings',()=>{
     if(title)assert.equal(shopCode(input),code);
     assert.equal(shopTitle(input),title);
   }
+});
+
+test('city abbreviations with and without a regional prefix',()=>{
+  for(const city of ['БКЛ','ДМТ','ИШВ','НУЛ','УЛН']){
+    for(const prefix of ['', 'МГ73 ', 'МГ 73 — ']){
+      const address=prefix+city.toLowerCase()+' Ленина, 10';
+      assert.equal(shopCode(address),'73');
+      assert.equal(shopTitle(address),'Ленина, 10');
+    }
+  }
+  assert.equal(shopCode('БЛК Мира, 2'),'64');
+  assert.equal(shopCode('МГ64 БКЛ Мира, 2'),'73');
+  assert.equal(shopTitle('Нулевая, 1'),'Нулевая, 1');
 });
