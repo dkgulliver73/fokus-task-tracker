@@ -5,6 +5,9 @@ const {shopCode,shopTitle}=new Function(src.slice(src.indexOf('function shopCode
 test('route by city code and keep the street in card headings',()=>{
   for(const [input,code,title] of [
     ['МГ64 БЛК Тестовая, 12','64','Тестовая, 12'],
+    ['МГ64 ВЛС Тестовая, 12','64','Тестовая, 12'],
+    [' влс — Мира, 2','64','Мира, 2'],
+    ['ВЛСная, 4','','ВЛСная, 4'],
     ['мг73 улн Ленина, 10','73','Ленина, 10'],
     ['МГ 73 — УЛН, Мира, 2','73','Мира, 2'],
     ['МГ64 БЛК','',''],

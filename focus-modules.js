@@ -17,13 +17,14 @@ async function render(){if(!mode)return;const requested=mode;if(needAuth())retur
 let shopRequest=0, hideShopPassword=null, shopFilter='';
 const shopCities={'64':'Балаково','73':'Ульяновск'};
 function shopCode(address){
+  if(/^\s*влс(?:[\s,.:–—-]|$)/i.test(address))return '64';
   return /^\s*(?:мг|mg)[\s-]*(64|73)(?!\d)/i.exec(address)?.[1]||'';
 }
 function shopTitle(address){
   const code=shopCode(address);
   if(!code)return address;
   const rest=address.replace(/^\s*(?:мг|mg)[\s-]*(64|73)[\s,.:–—-]*/i,'');
-  const prefix=code==='64'?/^блк(?:[\s,.:–—-]+|$)/i:/^улн(?:[\s,.:–—-]+|$)/i;
+  const prefix=code==='64'?/^\s*(?:блк|влс)(?:[\s,.:–—-]+|$)/i:/^улн(?:[\s,.:–—-]+|$)/i;
   return rest.replace(prefix,'').trim();
 }
 function leaveShops(){
