@@ -6,14 +6,176 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 const ctx=()=>window.FocusModulesContext?.()||{};
 const uid=()=>ctx().user?.id;
 function toast(s,tone='default'){let stack=$('#moduleToastStack');if(!stack){stack=document.createElement('div');stack.id='moduleToastStack';stack.className='module-toast-stack';stack.setAttribute('role','status');stack.setAttribute('aria-live','polite');document.body.append(stack)}const n=document.createElement('div');n.className=`module-toast ${tone==='success'?'success':''}`;n.textContent=s;stack.append(n);requestAnimationFrame(()=>requestAnimationFrame(()=>n.classList.add('visible')));setTimeout(()=>{n.classList.remove('visible');n.classList.add('leaving');const remove=()=>{n.remove();if(!stack.children.length)stack.remove()};n.addEventListener('transitionend',remove,{once:true});setTimeout(remove,500)},2400)}
-function needAuth(){if(!ctx().client||!uid()){renderMessage('Войдите в Focus','Библиотека и доступы синхронизируются через ваш аккаунт.');return true}return false}
+function needAuth(){if(!ctx().client||!uid()){renderMessage('Войдите в Focus','Библиотека, доступы и магазины синхронизируются через ваш аккаунт.');return true}return false}
 function renderMessage(title,text){$('#board').innerHTML=`<div class="module-shell"><div class="module-empty"><h3>${esc(title)}</h3><p>${esc(text)}</p></div></div>`}
 function resetLibrarySelection(){librarySelectionMode=false;librarySelectedIds.clear();libraryLastSelectedId=null}
-async function setMode(next,{persist=true}={}){if(mode==='library'&&next!=='library'){stopLibraryRealtime();resetLibrarySelection()}mode=next;if(persist)localStorage.setItem('focus_module_view',next);document.body.classList.toggle('module-mode',!!mode);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.module===mode));if(mode)await render();}
+async function setMode(next,{persist=true}={}){if(mode==='library'&&next!=='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=next;if(persist)localStorage.setItem('focus_module_view',next);document.body.classList.toggle('module-mode',!!mode);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.module===mode));if(mode)await render();}
 document.querySelectorAll('[data-module]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.module)));
-document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(mode==='library'){stopLibraryRealtime();resetLibrarySelection()}mode=null;localStorage.removeItem('focus_module_view');document.body.classList.remove('module-mode');$('.topbar h1').textContent=b.dataset.view==='done'?'Выполненные':b.dataset.view==='inbox'?'Входящие':'Задачи';document.querySelectorAll('[data-module]').forEach(x=>x.classList.remove('active'));setTimeout(()=>window.render?.(),0)}));
-async function render(){if(!mode)return;const requested=mode;if(needAuth())return;$('.topbar h1').textContent=mode==='library'?'Библиотека':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else await loadVault(requested);}
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(mode==='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=null;localStorage.removeItem('focus_module_view');document.body.classList.remove('module-mode');$('.topbar h1').textContent=b.dataset.view==='done'?'Выполненные':b.dataset.view==='inbox'?'Входящие':'Задачи';document.querySelectorAll('[data-module]').forEach(x=>x.classList.remove('active'));setTimeout(()=>window.render?.(),0)}));
+async function render(){if(!mode)return;const requested=mode;if(needAuth())return;$('.topbar h1').textContent=mode==='library'?'Библиотека':mode==='shops'?'Магазины':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else if(mode==='shops')await loadShops();else await loadVault(requested);}
 
+let shopRequest=0, hideShopPassword=null, shopFilter='';
+const shopCities={'64':'Балаково','73':'Ульяновск'};
+function shopCode(address){
+  return /^\s*(?:мг|mg)[\s-]*(64|73)(?!\d)/i.exec(address)?.[1]||'';
+}
+function shopTitle(address){
+  const code=shopCode(address);
+  if(!code)return address;
+  const rest=address.replace(/^\s*(?:мг|mg)[\s-]*(64|73)[\s,.:–—-]*/i,'');
+  const prefix=code==='64'?/^блк(?:[\s,.:–—-]+|$)/i:/^улн(?:[\s,.:–—-]+|$)/i;
+  return rest.replace(prefix,'').trim();
+}
+function leaveShops(){
+  shopFilter='';
+  shopRequest++;
+  hideShopPassword?.();
+  $('#shopForm')?.closest('.module-overlay')?.remove();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hideShopPassword?.()});
+window.addEventListener('blur',()=>hideShopPassword?.());
+async function shopRpc(op,item={},fields={}){
+  const {data,error}=await ctx().client.rpc('focus_shops',{op,shop:item.id??null,rev:item.revision??null,...fields});
+  if(error)throw error;
+  return data;
+}
+async function loadShops(){
+  hideShopPassword?.();
+  const owner=uid(),seq=++shopRequest,valid=()=>mode==='shops'&&uid()===owner&&seq===shopRequest;
+  const query=$('#shopSearch')?.value||'';
+  let shops;
+  try{shops=await shopRpc('list')}catch{
+    if(!valid())return;
+    renderMessage('Не удалось загрузить магазины','Проверьте подключение и повторите попытку.');
+    const retry=document.createElement('button');
+    retry.className='module-button';retry.textContent='Повторить';retry.onclick=loadShops;
+    $('#board .module-empty').append(retry);return;
+  }
+  if(!valid())return;
+  $('#board').innerHTML=`<div class="module-shell"><div class="module-hero"><div>
+    <h2>Магазины</h2><p>Нажмите на IP или пароль, чтобы скопировать.</p></div>
+    <div class="module-actions"><input class="module-input module-search" type="search" id="shopSearch" placeholder="Найти адрес или IP" aria-label="Найти адрес или IP">
+    <button class="module-button primary" id="shopNew">＋ Добавить</button></div></div>
+    <div id="shopCities" role="group" aria-label="Город"></div>
+    <div class="module-grid vault-grid vault-reorder-disabled" id="shopGrid"></div></div>`;
+  const search=$('#shopSearch'),grid=$('#shopGrid');
+  const tabs=$('#shopCities');
+  tabs.innerHTML=['','64','73'].map(code=>{
+    const n=code?shops.filter(s=>shopCode(s.address)===code).length:shops.length;
+    return `<button type="button" data-city="${code}">${shopCities[code]||'Все'} <span>${n}</span></button>`;
+  }).join('');
+  tabs.onclick=e=>{
+    const button=e.target.closest('button');
+    if(button){shopFilter=button.dataset.city;draw()}
+  };
+  function draw(){
+    hideShopPassword?.();
+    const q=search.value.trim().toLowerCase();
+    for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.city===shopFilter));
+    const rows=shops.filter(s=>{
+      const code=shopCode(s.address);
+      return (!shopFilter||code===shopFilter)&&[s.address,s.ip,shopCities[code]].join(' ').toLowerCase().includes(q);
+    });
+    grid.innerHTML=rows.length?rows.map(shopCard).join(''):`<div class="module-empty"><h3>${q?'Ничего не найдено':'Магазинов пока нет'}</h3><p>${q?'Проверьте город, адрес или IP.':shopFilter?'Добавьте магазин с кодом МГ'+shopFilter+'.':'Добавьте первый магазин.'}</p></div>`;
+  }
+  search.value=query;search.oninput=draw;draw();
+  $('#shopNew').onclick=()=>shopDialog();
+  grid.onclick=async e=>{
+    const button=e.target.closest('button'),card=e.target.closest('article');
+    if(!button||!card||!valid())return;
+    const item=shops.find(x=>x.id===card.dataset.id),act=button.dataset.act;
+    if(act==='edit')return shopDialog(item);
+    if(act==='ip')return copySecret(item.ip,'IP скопирован');
+    const field=card.querySelector('[data-password]');
+    const shown=button.getAttribute('aria-pressed')==='true';
+    hideShopPassword?.();
+    if(shown)return;
+    const read=async()=>{
+      const value=await shopRpc('password',item);
+      if(!valid()||!card.isConnected||typeof value!=='string')throw Error();
+      return value;
+    };
+    button.disabled=true;
+    try{
+      if(act==='password'){
+        if(window.ClipboardItem&&navigator.clipboard?.write){
+          const blob=read().then(v=>new Blob([v],{type:'text/plain'}));
+          await navigator.clipboard.write([new ClipboardItem({'text/plain':blob})]);
+          toast('Пароль скопирован','success');
+        }else await copySecret(await read(),'Пароль скопирован');
+        return;
+      }
+      let timer;
+      const hide=()=>{
+        clearTimeout(timer);field.textContent='••••••••••••';button.classList.remove('active');
+        button.setAttribute('aria-pressed','false');button.setAttribute('aria-label',button.title='Показать пароль');
+        if(hideShopPassword===hide)hideShopPassword=null;
+      };
+      hideShopPassword=hide;
+      const value=await read();
+      if(hideShopPassword!==hide||document.hidden)return;
+      field.textContent=value;button.classList.add('active');button.setAttribute('aria-pressed','true');
+      button.setAttribute('aria-label',button.title='Скрыть пароль');timer=setTimeout(hide,12000);
+    }catch{if(valid())toast('Не удалось получить или скопировать пароль. Обновите раздел.')}
+    finally{button.disabled=false}
+  };
+}
+function shopCard(x){
+  return `<article class="module-card vault-card" data-id="${esc(x.id)}">
+    <div class="module-card-top"><h3>${esc(shopTitle(x.address)||x.address)}</h3><div class="vault-card-tools">
+    <button class="vault-edit" data-act="edit" aria-label="Изменить магазин «${esc(x.address)}»" title="Изменить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4.2-1 10.7-10.7a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z"/><path d="m14.8 6.2 3 3"/></svg></button></div></div>
+    <button class="vault-copy-field" data-act="ip" aria-label="Скопировать IP ${esc(x.ip)}"><span class="vault-field-label">IP</span><span class="vault-field-value">${esc(x.ip)}</span></button>
+    <div class="vault-password-row"><button class="vault-copy-field masked" data-act="password" aria-label="Скопировать пароль"><span class="vault-field-label">Пароль</span><span class="vault-field-value" data-password>••••••••••••</span></button>
+    <button class="vault-eye" data-act="reveal" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div></article>`;
+}
+function shopDialog(item={}){
+  hideShopPassword?.();
+  dialog(`<h2>${item.id?'Изменить магазин':'Новый магазин'}</h2><form class="module-form" id="shopForm" autocomplete="off">
+    <label>Адрес<input name="addr" required maxlength="250" placeholder="МГ64 БЛК Тестовая, 12" value="${esc(item.address??(shopFilter?'МГ'+shopFilter+' ':''))}"></label>
+    <small id="shopCityHint" aria-live="polite"></small>
+    <div class="module-form-row"><label>IP<input name="ip" required maxlength="45" placeholder="192.168.1.1" value="${esc(item.ip)}"></label>
+    <label>${item.id?'Новый пароль':'Пароль'}<input name="pw" autocomplete="new-password" type="password" maxlength="2048" ${item.id?'placeholder="Пусто — без изменений"':'required'}></label></div>
+    <div id="moduleError" role="alert"></div><div class="module-dialog-actions">
+    ${item.id?'<button type="button" class="module-button" id="shopDelete">Удалить</button>':''}
+    <button type="button" class="module-button" data-close>Отмена</button><button class="module-button primary">Сохранить</button></div></form>`);
+  const form=$('#shopForm'),owner=uid();
+  const address=form.elements.addr;
+  address.oninput=()=>{
+    const city=shopCities[shopCode(address.value)];
+    $('#shopCityHint').textContent=city||'МГ64 — Балаково · МГ73 — Ульяновск';
+  };
+  address.oninput();address.focus();
+  if(!item.id)address.setSelectionRange(address.value.length,address.value.length);
+  async function submit(op,fields){
+    if(form.dataset.busy||uid()!==owner)return;
+    form.dataset.busy='1';
+    const controls=form.closest('.module-overlay').querySelectorAll('button,input');
+    controls.forEach(b=>b.disabled=true);
+    try{
+      await shopRpc(op,item,fields);
+      if(!form.isConnected||uid()!==owner)return;
+      closeDialog();toast(op==='delete'?'Магазин удалён':'Магазин сохранён','success');
+      if(op!=='delete'){
+        const search=$('#shopSearch');
+        if(search)search.value='';
+        if(shopFilter)shopFilter=shopCode(fields.addr);
+      }
+      await loadShops();
+    }catch(error){
+      if(form.isConnected)formError(error.message==='shop unavailable'?'Карточка изменилась. Откройте раздел заново.':'Не удалось сохранить изменения. Проверьте подключение и IP.');
+    }finally{delete form.dataset.busy;controls.forEach(b=>b.disabled=false)}
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const addr=form.elements.addr.value.trim(),ip_text=form.elements.ip.value.trim(),pw=form.elements.pw.value;
+    if(!shopTitle(addr))return formError('Укажите адрес магазина');
+    if(ip_text.includes(':')){
+      try{new URL('http://['+ip_text+']/');if(!/^[a-f0-9:.]+$/i.test(ip_text))throw Error()}catch{return formError('Проверьте IPv6-адрес')}
+    }else if(ip_text.split('.').length!==4||ip_text.split('.').some(n=>! /^(0|[1-9][0-9]{0,2})$/.test(n)||Number(n)>255))return formError('Проверьте IP-адрес');
+    submit(item.id?'update':'create',{addr,ip_text,pw:pw||null});
+  };
+  if(item.id)$('#shopDelete').onclick=()=>{if(confirm('Удалить магазин «'+item.address+'» вместе с паролем?'))submit('delete')};
+}
 async function loadLibrary(requested='library'){const client=ctx().client,owner=uid(),seq=++libraryLoadSeq,search=$('#libSearch')?.value||'';const[{data:projects,error:projectError},{data:items,error:itemError}]=await Promise.all([client.from('library_projects').select('*').order('name'),client.from('library_items').select('*').is('deleted_at',null).order('is_favorite',{ascending:false}).order('updated_at',{ascending:false})]);if(mode!==requested||uid()!==owner||seq!==libraryLoadSeq)return;if(projectError||itemError)return dbError(projectError||itemError);libraryProjects=projects||[];library=items||[];if(!libraryProjects.length){const{data,error}=await client.from('library_projects').insert({user_id:owner,name:'Рабочее'}).select().single();if(error)return dbError(error);if(mode!==requested||uid()!==owner||seq!==libraryLoadSeq)return;libraryProjects=[data]}const saved=localStorage.getItem('focus-library-project');currentLibraryProjectId=libraryProjects.some(x=>x.id===saved)?saved:(currentLibraryProjectId&&libraryProjects.some(x=>x.id===currentLibraryProjectId)?currentLibraryProjectId:libraryProjects[0].id);localStorage.setItem('focus-library-project',currentLibraryProjectId);const libraryCount=$('#libraryCount');if(libraryCount)libraryCount.textContent=library.filter(x=>x.project_id===currentLibraryProjectId).length;renderLibrary(search);startLibraryRealtime()}
 function queueLibraryRefresh(){clearTimeout(libraryRefreshTimer);libraryRefreshTimer=setTimeout(()=>{libraryRefreshTimer=null;if(mode==='library'&&uid())loadLibrary()},180)}
 function stopLibraryRealtime(){libraryLoadSeq++;clearTimeout(libraryRefreshTimer);clearInterval(libraryPoller);libraryRefreshTimer=null;libraryPoller=null;if(libraryChannel){ctx().client?.removeChannel(libraryChannel);libraryChannel=null}}
@@ -67,7 +229,7 @@ function clearVaultSession(){vaultExpiresAt=0;try{sessionStorage.removeItem(VAUL
 function vaultSessionMatchesUser(){try{const saved=JSON.parse(sessionStorage.getItem(VAULT_SESSION_KEY)||'null');return Boolean(uid()&&saved?.userId===uid()&&saved.expiresAt>Date.now())}catch{return false}}
 function armLock(){clearTimeout(lockTimer);if(!vaultKey)return;const remaining=vaultExpiresAt-Date.now();if(remaining<=0)return lockVault();lockTimer=setTimeout(lockVault,remaining)}
 function clearVaultMemory(){cancelVaultDrag();clearTimeout(lockTimer);lockTimer=null;vaultKey=null;vaultItems=[];revealTimers.forEach(clearTimeout);revealTimers.clear()}
-function lockVault(){clearVaultMemory();clearVaultSession();closeDialog();if(mode==='vault')renderVaultGate('unlock')}
+function lockVault(){clearVaultMemory();clearVaultSession();if(mode==='vault')closeDialog();if(mode==='vault')renderVaultGate('unlock')}
 async function loadVaultItems(){const owner=uid();const{data,error}=await ctx().client.from('vault_items').select('*').is('deleted_at',null).order('sort_order',{ascending:true}).order('updated_at',{ascending:false}).order('id',{ascending:true});if(mode!=='vault'||uid()!==owner||!vaultKey)return;if(error)return dbError(error);vaultRows=data||[];vaultItems=[];let bad=0;for(const row of vaultRows)try{vaultItems.push({...JSON.parse(dec.decode(await decrypt(vaultKey,row.envelope,`focus:vault-item:v1:${owner}:${row.id}`))),id:row.id})}catch{bad++}if(mode==='vault'&&uid()===owner&&vaultKey)renderVault(bad)}
 function renderVault(bad=0){$('#board').innerHTML=`<div class="module-shell"><div class="module-hero"><div><div class="module-kicker">Локальное расшифрование · AES-GCM</div><h2>Доступы</h2><p>Быстро копируйте логин или пароль. Секреты не участвуют в общем поиске.</p></div><div class="module-actions"><input class="module-input module-search" id="vaultSearch" placeholder="Найти сервис"><button class="module-button primary" id="vaultNew">＋ Добавить</button></div></div><div class="vault-toolbar"><span class="vault-health">● Хранилище разблокировано</span><button class="module-button" id="vaultLock">Заблокировать</button></div>${bad?`<div class="module-error">Не удалось расшифровать записей: ${bad}</div>`:''}<div class="module-grid vault-grid" id="vaultGrid"></div></div>`;drawVault();$('#vaultSearch').oninput=drawVault;$('#vaultNew').onclick=()=>vaultItemDialog();$('#vaultLock').onclick=lockVault;$('#vaultGrid').onclick=vaultAction;$('#vaultGrid').addEventListener('pointerdown',vaultPointerDown);armLock()}
 function drawVault(){cancelVaultDrag();const term=($('#vaultSearch')?.value||'').toLowerCase(),items=vaultItems.filter(x=>!term||[x.title,x.username].join(' ').toLowerCase().includes(term)),grid=$('#vaultGrid');if(!grid)return;grid.classList.toggle('vault-reorder-disabled',!!term);grid.innerHTML=items.length?items.map(x=>`<article class="module-card vault-card" data-id="${x.id}"><div class="module-card-top"><h3>${esc(x.title)}</h3><div class="vault-card-tools">${x.url?'<button type="button" class="vault-open" data-act="open">Открыть сайт</button>':''}<button type="button" class="vault-edit" data-act="edit" aria-label="Изменить доступ «${esc(x.title)}»" title="Изменить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4.2-1 10.7-10.7a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z"/><path d="m14.8 6.2 3 3"/></svg></button></div></div><button type="button" class="vault-copy-field" data-act="login" aria-label="Скопировать логин"><span class="vault-field-label">Логин</span><span class="vault-field-value">${esc(x.username||'Не указан')}</span></button><div class="vault-password-row"><button type="button" class="vault-copy-field masked" data-act="password" aria-label="Скопировать пароль"><span class="vault-field-label">Пароль</span><span class="vault-field-value" data-password>••••••••••••</span></button><button type="button" class="vault-eye" data-act="reveal" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div></article>`).join(''):'<div class="module-empty"><h3>Нет карточек</h3><p>Добавьте первый доступ.</p></div>'}
@@ -91,9 +253,9 @@ function createDialog(html,{id='moduleOverlay',overlayClass='',onClose}={}){cons
 function dialog(html){return createDialog(html,{onClose:closeDialog})}
 function closeDialog(){clearPendingImages();$('#moduleOverlay')?.remove()}function formError(s){let n=$('#moduleError');if(n){n.className='module-error';n.textContent=s}}
 function dbError(e){renderMessage('Модули ещё не подключены',`Примените миграции из папки supabase/migrations в Supabase. ${e.message||''}`)}
-window.addEventListener('focus-auth-change',()=>{stopLibraryRealtime();const keepSession=vaultSessionMatchesUser();clearVaultMemory();if(!keepSession)clearVaultSession();closeDialog();if(mode)render()});window.addEventListener('pagehide',()=>{stopLibraryRealtime();clearVaultMemory()});window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='vault'&&!vaultKey)render();if(e.persisted&&mode==='library')loadLibrary()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='library')queueLibraryRefresh()});window.addEventListener('focus',()=>{if(mode==='library')queueLibraryRefresh()});
+window.addEventListener('focus-auth-change',()=>{leaveShops();stopLibraryRealtime();const keepSession=vaultSessionMatchesUser();clearVaultMemory();if(!keepSession)clearVaultSession();closeDialog();if(mode)render()});window.addEventListener('pagehide',()=>{leaveShops();stopLibraryRealtime();clearVaultMemory()});window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='vault'&&!vaultKey)render();if(e.persisted&&mode==='library')loadLibrary();if(e.persisted&&mode==='shops')render()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='library')queueLibraryRefresh()});window.addEventListener('focus',()=>{if(mode==='library')queueLibraryRefresh()});
 ['pointerdown','keydown'].forEach(type=>document.addEventListener(type,()=>{if(mode==='vault'&&vaultKey)armLock()},{passive:true}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&vaultDrag)cancelVaultDrag()});
-async function restore(){const saved=localStorage.getItem('focus_module_view');if(saved!=='library'&&saved!=='vault')return false;await setMode(saved,{persist:false});return true}
+async function restore(){const saved=localStorage.getItem('focus_module_view');if(saved!=='library'&&saved!=='vault'&&saved!=='shops')return false;await setMode(saved,{persist:false});return true}
 window.FocusModules={active:()=>!!mode,render,setMode,restore};
 })();
