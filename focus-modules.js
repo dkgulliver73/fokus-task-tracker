@@ -29,6 +29,7 @@ function leaveShops(){
   shopFilter='';
   shopRequest++;
   hideShopPassword?.();
+  $('#shopTransfer')?.closest('.module-overlay')?.remove();
   $('#shopForm')?.closest('.module-overlay')?.remove();
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hideShopPassword?.()});
@@ -55,9 +56,12 @@ async function loadShops(){
     <h2>Магазины</h2><p>Нажмите на IP или пароль, чтобы скопировать.</p></div>
     <div class="module-actions"><input class="module-input module-search" type="search" id="shopSearch" placeholder="Найти адрес или IP" aria-label="Найти адрес или IP">
     <button class="module-button primary" id="shopNew">＋ Добавить</button></div></div>
-    <div id="shopCities" role="group" aria-label="Город"></div>
+    <div class="shop-tools"><div id="shopCities" role="group" aria-label="Город"></div>
+    <div class="shop-files"><button class="module-button" id="shopImport">Импорт Excel</button>
+    <button class="module-button" id="shopExport">Экспорт Excel</button></div></div>
     <div class="module-grid vault-grid vault-reorder-disabled" id="shopGrid"></div></div>`;
   const search=$('#shopSearch'),grid=$('#shopGrid');
+  let visible=[];
   const tabs=$('#shopCities');
   tabs.innerHTML=['','64','73'].map(code=>{
     const n=code?shops.filter(s=>shopCode(s.address)===code).length:shops.length;
@@ -75,10 +79,26 @@ async function loadShops(){
       const code=shopCode(s.address);
       return (!shopFilter||code===shopFilter)&&[s.address,s.ip,shopCities[code]].join(' ').toLowerCase().includes(q);
     });
+    const split=!shopFilter&&rows.length>0;
+    grid.classList.toggle('shop-split',split);
+    visible=rows;
+    $('#shopExport').disabled=!shops.length;
+    if(split){
+      const groups=['64','73',''].map(code=>({code,items:rows.filter(s=>shopCode(s.address)===code)}));
+      visible=groups.flatMap(g=>g.items);
+      grid.innerHTML=groups.filter(g=>g.code||g.items.length).map(({code,items})=>
+        `<section class="shop-group${code?'':' shop-other'}">
+          <h3 class="shop-heading">${shopCities[code]||'Без города'} <span>${items.length}</span></h3>
+          <div class="shop-rows">${items.map(shopCard).join('')||'<p>Нет магазинов</p>'}</div>
+        </section>`).join('');
+      return;
+    }
     grid.innerHTML=rows.length?rows.map(shopCard).join(''):`<div class="module-empty"><h3>${q?'Ничего не найдено':'Магазинов пока нет'}</h3><p>${q?'Проверьте город, адрес или IP.':shopFilter?'Добавьте магазин с кодом МГ'+shopFilter+'.':'Добавьте первый магазин.'}</p></div>`;
   }
   search.value=query;search.oninput=draw;draw();
   $('#shopNew').onclick=()=>shopDialog();
+  $('#shopImport').onclick=()=>shopTransfer(false,shops,visible,valid);
+  $('#shopExport').onclick=()=>shopTransfer(true,shops,visible,valid);
   grid.onclick=async e=>{
     const button=e.target.closest('button'),card=e.target.closest('article');
     if(!button||!card||!valid())return;
@@ -117,6 +137,139 @@ async function loadShops(){
       button.setAttribute('aria-label',button.title='Скрыть пароль');timer=setTimeout(hide,12000);
     }catch{if(valid())toast('Не удалось получить или скопировать пароль. Обновите раздел.')}
     finally{button.disabled=false}
+  };
+}
+function shopTransfer(exporting,shops,visible,valid){
+  hideShopPassword?.();
+  const overlay=dialog(`<h2>${exporting?'Экспорт':'Импорт'} магазинов</h2>
+  <div id="shopTransfer">
+    ${exporting?`
+      ${visible.length!==shops.length?`<label><input type="radio" name="scope" value="shown" ${visible.length?'checked':'disabled'}>Текущая выборка · ${visible.length}</label>`:''}
+      <label><input type="radio" name="scope" value="all" ${visible.length===shops.length||!visible.length?'checked':''}>Все магазины · ${shops.length}</label>
+      <p>В файле .xlsx будут IP и полное название магазина.</p>
+      <label><input type="checkbox" id="withPasswords">Добавить пароли в колонку C</label>
+      <p class="shop-warning" id="plainWarning" hidden>Пароли будут видны в открытом виде всем, у кого есть файл. Храните его в защищённом месте.</p>
+    `:`
+      <p>Первый лист .xlsx, до 2 000 строк и 5 МБ. Заголовки необязательны.</p>
+      <div class="shop-summary"><span>A · IP</span><span>B · Магазин с кодом</span><span>C · Пароль</span></div>
+      <p>Чтобы сохранить нули в начале пароля, задайте колонке C текстовый формат до ввода данных.</p>
+      <input type="file" id="shopFile" accept=".xlsx" aria-label="Выбрать файл Excel">
+      <div id="shopPreview"></div>
+      <label id="updateLabel" hidden><input type="checkbox" id="shopUpdate">Обновить совпадения по IP</label>
+      <p id="replaceWarning" class="shop-warning" hidden>Название и заполненный пароль заменят текущие значения. Пустая ячейка C сохранит старый пароль.</p>
+    `}
+    <div id="transferStatus" role="status" aria-live="polite"></div>
+    <div class="module-dialog-actions"><button class="module-button" data-close>Отмена</button>
+    <button class="module-button primary" id="transferGo" ${exporting?'':'disabled'}>${exporting?'Скачать .xlsx':'Загрузить'}</button></div>
+  </div>`);
+  const active=()=>overlay.isConnected&&valid(),go=$('#transferGo'),status=$('#transferStatus');
+  const controls=overlay.querySelectorAll('button,input');
+  const busy=value=>controls.forEach(b=>b.disabled=value);
+  const info=text=>{status.textContent=text};
+  function issues(errors){
+    if(!errors.length)return '';
+    return `<details><summary>Пропущенные строки · ${errors.length}</summary>${errors.map(e=>`<p>Строка ${e.line} — ${esc(e.message)}</p>`).join('')}</details>`;
+  }
+  async function processRows(rows,action){
+    let next=0,done=0;
+    info('Обработано 0 из '+rows.length);
+    await Promise.all(Array.from({length:Math.min(4,rows.length)},async()=>{
+      while(active()&&next<rows.length){
+        const index=next++;
+        await action(rows[index],index);
+        info('Обработано '+(++done)+' из '+rows.length);
+      }
+    }));
+  }
+  if(exporting){
+    const passwords=$('#withPasswords');
+    passwords.onchange=()=>{
+      $('#plainWarning').hidden=!passwords.checked;
+      go.textContent=passwords.checked?'Скачать с паролями':'Скачать .xlsx';
+    };
+    go.onclick=async()=>{
+      if(!active())return;
+      const all=overlay.querySelector('input[name=scope]:checked').value==='all';
+      const rows=(all?shops:visible).map(s=>({...s})),include=passwords.checked;
+      if(!rows.length)return;
+      busy(true);
+      try{
+        let failed=false;
+        if(include)await processRows(rows,async row=>{
+          if(failed)return;
+          try{row.password=await shopRpc('password',row)}catch{failed=true}
+        });
+        if(!active())return;
+        if(failed)throw Error();
+        info('Готовим файл…');
+        const bytes=await ShopExcel.workbook(rows,include);
+        if(!active())return;
+        const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+        const link=document.createElement('a');
+        link.href=url;link.download='Магазины'+(!all&&shopFilter?' '+shopCities[shopFilter]:'')+(include?' с паролями':'')+'.xlsx';
+        overlay.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+        closeDialog();toast('Файл подготовлен','success');
+      }catch{
+        busy(false);
+        if(!visible.length)overlay.querySelector('[value=shown]').disabled=true;
+        info('Не удалось подготовить файл. Обновите раздел и повторите попытку.');
+      }finally{rows.forEach(row=>delete row.password)}
+    };
+    return;
+  }
+  const input=$('#shopFile'),preview=$('#shopPreview'),update=$('#shopUpdate');
+  let plan,selected=[];
+  function choose(){
+    selected=plan.rows.filter(r=>!r.item||update.checked);
+    $('#replaceWarning').hidden=!update.checked;
+    go.disabled=!selected.length;
+    go.textContent='Загрузить · '+selected.length;
+  }
+  update.onchange=choose;
+  input.onchange=async()=>{
+    const file=input.files[0];
+    go.disabled=true;preview.replaceChildren();update.checked=false;
+    $('#updateLabel').hidden=$('#replaceWarning').hidden=true;
+    plan=null;selected=[];info('');
+    if(!file)return;
+    input.disabled=true;info('Проверяем строки…');
+    try{
+      const latest=await shopRpc('list');
+      if(!active())return;
+      plan=await ShopExcel.inspect(file,latest,shopTitle);
+      if(!active())return;
+      const matches=plan.rows.filter(r=>r.item);
+      preview.innerHTML=`<p>Лист «${esc(plan.sheet)}»</p>
+        <div class="shop-summary"><span>Новые · ${plan.rows.length-matches.length}</span><span>Совпадения по IP · ${matches.length}</span></div>
+        ${matches.length?`<details><summary>Сравнить совпадения</summary>${matches.map(r=>`<p>${esc(r.item.ip)} · ${esc(r.item.address)} → ${esc(r.fields.addr)}</p>`).join('')}</details>`:''}
+        ${issues(plan.errors)}`;
+      $('#updateLabel').hidden=!matches.length;
+      info(plan.rows.length?'':'Нет подходящих строк.');
+      choose();
+    }catch(error){info(error instanceof Error?error.message:'Не удалось проверить файл или загрузить список магазинов.')}
+    finally{input.disabled=false}
+  };
+  go.onclick=async()=>{
+    if(!active()||!selected.length)return;
+    busy(true);
+    const failed=[];
+    let created=0,updated=0;
+    await processRows(selected,async row=>{
+      try{
+        await shopRpc(row.item?'update':'create',row.item,row.fields);
+        if(row.item)updated++;else created++;
+      }catch{failed.push({line:row.line,message:'Не удалось сохранить. Проверьте подключение и повторите импорт.'})}
+    });
+    if(!active())return;
+    const skipped=plan.errors.concat(failed);
+    const ignored=plan.rows.length-selected.length;
+    plan=null;selected=[];
+    $('#shopTransfer').innerHTML=`<p>Добавлено · ${created} &nbsp; Обновлено · ${updated}</p>
+      ${ignored?`<p>Оставлено без изменений · ${ignored}</p>`:''}
+      ${issues(skipped)}<div class="module-dialog-actions"><button class="module-button primary" data-close>Готово</button></div>`;
+    overlay.querySelector('.module-dialog-close').disabled=false;
+    shopFilter='';$('#shopSearch').value='';
+    await loadShops();
   };
 }
 function shopCard(x){
@@ -168,9 +321,7 @@ function shopDialog(item={}){
     e.preventDefault();
     const addr=form.elements.addr.value.trim(),ip_text=form.elements.ip.value.trim(),pw=form.elements.pw.value;
     if(!shopTitle(addr))return formError('Укажите адрес магазина');
-    if(ip_text.includes(':')){
-      try{new URL('http://['+ip_text+']/');if(!/^[a-f0-9:.]+$/i.test(ip_text))throw Error()}catch{return formError('Проверьте IPv6-адрес')}
-    }else if(ip_text.split('.').length!==4||ip_text.split('.').some(n=>! /^(0|[1-9][0-9]{0,2})$/.test(n)||Number(n)>255))return formError('Проверьте IP-адрес');
+    if(!ShopExcel.ipKey(ip_text))return formError('Проверьте IP-адрес');
     submit(item.id?'update':'create',{addr,ip_text,pw:pw||null});
   };
   if(item.id)$('#shopDelete').onclick=()=>{if(confirm('Удалить магазин «'+item.address+'» вместе с паролем?'))submit('delete')};

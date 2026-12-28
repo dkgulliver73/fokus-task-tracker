@@ -83,3 +83,30 @@
 #shopGrid .vault-field-label{color:var(--muted);font-size:11px}
 html:not([data-theme="light"]) #shopGrid .vault-field-label{color:#d5bda9}
 @media(max-width:500px){#shopCities button{min-height:44px;padding:7px;gap:4px;font-size:12px}}
+.shop-tools,.shop-files,.shop-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shop-tools{justify-content:space-between;margin-bottom:18px}
+.shop-tools #shopCities{margin:0}
+#shopTransfer{display:grid;gap:14px;font-size:14px;line-height:1.55}
+#shopTransfer p{margin:0}
+#shopTransfer label{display:flex;align-items:center;gap:9px;cursor:pointer}
+#shopTransfer input[type=checkbox],#shopTransfer input[type=radio]{width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none}
+#shopTransfer input[type=file]{width:100%;font:inherit;color:inherit}
+#shopTransfer input::file-selector-button,.shop-summary span{font:inherit;color:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--accent-soft)}
+#shopTransfer input::file-selector-button{margin-right:12px;cursor:pointer}
+#shopTransfer .shop-warning{color:var(--accent-hover)}
+#shopTransfer details{max-height:160px;overflow:auto;overflow-wrap:anywhere}
+#shopTransfer summary{cursor:pointer}
+#shopTransfer [hidden]{display:none!important}
+#shopTransfer .module-dialog-actions{flex-wrap:wrap}
+#shopGrid.shop-split{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 0}
+#shopGrid .shop-group{min-width:0;padding-right:16px}
+#shopGrid .shop-group:nth-child(2){padding:0 0 0 16px;border-left:1px solid var(--accent)}
+#shopGrid .shop-heading{display:flex;align-items:baseline;gap:8px;margin:0 0 13px;font-size:17px}
+#shopGrid .shop-heading span{font-size:13px;font-weight:500;color:var(--accent-hover)}
+#shopGrid .shop-rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,246px),1fr));gap:12px}
+#shopGrid .shop-other{grid-column:1/-1;border-top:1px solid var(--line);padding:16px 0 0}
+@media(max-width:720px){
+  #shopGrid.shop-split{grid-template-columns:minmax(0,1fr)}
+  #shopGrid .shop-group{padding-right:0}
+  #shopGrid .shop-group:nth-child(2){border-left:0;border-top:1px solid var(--accent);padding:18px 0 0}
+}
