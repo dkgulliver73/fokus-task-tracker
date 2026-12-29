@@ -12,6 +12,7 @@ test('route by city code and keep the street in card headings',()=>{
     ['МГ 73 — УЛН, Мира, 2','73','Мира, 2'],
     ['МГ64 БЛК','',''],
     ['МГ73 УЛН','',''],
+    ['МГ73 ЧРД Советский, 6А','73','Советский, 6А'],
     ['МГ64 20 лет, 1','64','20 лет, 1'],
     ['МГ730 Мира, 5','','МГ730 Мира, 5'],
     ['Советская, 7','','Советская, 7']
@@ -22,7 +23,7 @@ test('route by city code and keep the street in card headings',()=>{
 });
 
 test('city abbreviations with and without a regional prefix',()=>{
-  for(const city of ['БКЛ','ДМТ','ИШВ','НУЛ','УЛН']){
+  for(const city of ['БКЛ','ДМТ','ИШВ','НУЛ','УЛН','ЧРД']){
     for(const prefix of ['', 'МГ73 ', 'МГ 73 — ']){
       const address=prefix+city.toLowerCase()+' Ленина, 10';
       assert.equal(shopCode(address),'73');
