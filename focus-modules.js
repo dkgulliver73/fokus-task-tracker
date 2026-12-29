@@ -9,20 +9,67 @@ function toast(s,tone='default'){let stack=$('#moduleToastStack');if(!stack){sta
 function needAuth(){if(!ctx().client||!uid()){renderMessage('Войдите в Focus','Библиотека, доступы и магазины синхронизируются через ваш аккаунт.');return true}return false}
 function renderMessage(title,text){$('#board').innerHTML=`<div class="module-shell"><div class="module-empty"><h3>${esc(title)}</h3><p>${esc(text)}</p></div></div>`}
 function resetLibrarySelection(){librarySelectionMode=false;librarySelectedIds.clear();libraryLastSelectedId=null}
-async function setMode(next,{persist=true}={}){if(mode==='library'&&next!=='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=next;if(persist)localStorage.setItem('focus_module_view',next);document.body.classList.toggle('module-mode',!!mode);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.module===mode));if(mode)await render();}
+// Keep navigation state only for the current account and tab.
+let workspaceOwner,barcodeRoot;
+const positions=new Map(),queries=new Map();
+function checkOwner(){
+  if(workspaceOwner===uid())return;
+  workspaceOwner=uid();
+  barcodeRoot=null;
+  positions.clear();queries.clear();resetLibrarySelection();shopFilter='';
+}
+function rememberView(){
+  checkOwner();
+  const key=mode||$('.nav [data-view].active')?.dataset.view;
+  if(!key)return;
+  const board=$('#board'),search=board.querySelector('#shopSearch,#libSearch,#vaultSearch');
+  if(search)queries.set(key,search.value);
+  const offsets=[board,...board.querySelectorAll('#eanHits,#eanIds,#eanSkipped pre,#eanItem')];
+  positions.set(key,offsets.map(el=>el.scrollTop));
+  if(mode==='library')stopLibraryRealtime();
+  if(mode==='shops')leaveShops();
+}
+function restorePosition(key){
+  const board=$('#board'),saved=positions.get(key);
+  [board,...board.querySelectorAll('#eanHits,#eanIds,#eanSkipped pre,#eanItem')].forEach((el,i)=>{
+    el.scrollTop=saved?.[i]||0;
+  });
+}
+async function setMode(next,{persist=true}={}){
+  if(mode!==next)rememberView();
+  mode=next;
+  if(persist)localStorage.setItem('focus_module_view',next);
+  document.body.classList.toggle('module-mode',!!mode);
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.module===mode));
+  if(mode)await render();
+}
 document.querySelectorAll('[data-module]').forEach(button=>button.addEventListener('click',()=>{
   if(button.dataset.module===mode)return;
   setMode(button.dataset.module);
 }));
-document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(mode==='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=null;localStorage.removeItem('focus_module_view');document.body.classList.remove('module-mode');$('.topbar h1').textContent=b.dataset.view==='done'?'Выполненные':b.dataset.view==='inbox'?'Входящие':'Задачи';document.querySelectorAll('[data-module]').forEach(x=>x.classList.remove('active'));setTimeout(()=>window.render?.(),0)}));
-async function render(){if(!mode)return;const requested=mode;if(needAuth())return;
+// Leave the module before the task handler renders the selected view.
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{
+  if(!mode&&b.classList.contains('active'))return;
+  rememberView();
+  mode=null;
+  localStorage.removeItem('focus_module_view');
+  document.body.classList.remove('module-mode');
+  setTimeout(()=>{if(!mode&&b.classList.contains('active'))restorePosition(b.dataset.view)},0);
+},true));
+async function render(){if(!mode)return;checkOwner();const requested=mode;if(needAuth())return;
 if(mode==='barcodes'){
   $('.topbar h1').textContent='Штрихкоды';
   const board=$('#board');
-  if(board.querySelector('.ean-shell')?.dataset.owner!==uid())window.FocusBarcodes.mount(board,toast);
+  if(barcodeRoot&&barcodeRoot.parentNode===board)return;
+  if(barcodeRoot)board.replaceChildren(barcodeRoot);
+  else{
+    window.FocusBarcodes.mount(board,toast,root=>root===barcodeRoot);
+    barcodeRoot=board.querySelector('.ean-shell');
+  }
+  restorePosition(mode);
   return;
 }
-$('.topbar h1').textContent=mode==='library'?'Библиотека':mode==='shops'?'Магазины':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else if(mode==='shops')await loadShops();else await loadVault(requested);}
+$('.topbar h1').textContent=mode==='library'?'Библиотека':mode==='shops'?'Магазины':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else if(mode==='shops')await loadShops();else await loadVault(requested);if(mode===requested)restorePosition(mode);}
 
 let shopRequest=0, hideShopPassword=null, shopFilter='';
 const shopCities={'64':'Балаково','73':'Ульяновск'};
@@ -36,7 +83,6 @@ function parseShopAddress(address){
 function shopCode(address){return parseShopAddress(address).code}
 function shopTitle(address){return parseShopAddress(address).title}
 function leaveShops(){
-  shopFilter='';
   shopRequest++;
   hideShopPassword?.();
   $('#shopTransfer')?.closest('.module-overlay')?.remove();
@@ -52,7 +98,7 @@ async function shopRpc(op,item={},fields={}){
 async function loadShops(){
   hideShopPassword?.();
   const owner=uid(),seq=++shopRequest,valid=()=>mode==='shops'&&uid()===owner&&seq===shopRequest;
-  const query=$('#shopSearch')?.value||'';
+  const query=$('#shopSearch')?.value??queries.get('shops')??'';
   let shops;
   try{shops=await shopRpc('list')}catch{
     if(!valid())return;
@@ -336,7 +382,7 @@ function shopDialog(item={}){
   };
   if(item.id)$('#shopDelete').onclick=()=>{if(confirm('Удалить магазин «'+item.address+'» вместе с паролем?'))submit('delete')};
 }
-async function loadLibrary(requested='library'){const client=ctx().client,owner=uid(),seq=++libraryLoadSeq,search=$('#libSearch')?.value||'';const[{data:projects,error:projectError},{data:items,error:itemError}]=await Promise.all([client.from('library_projects').select('*').order('name'),client.from('library_items').select('*').is('deleted_at',null).order('is_favorite',{ascending:false}).order('updated_at',{ascending:false})]);if(mode!==requested||uid()!==owner||seq!==libraryLoadSeq)return;if(projectError||itemError)return dbError(projectError||itemError);libraryProjects=projects||[];library=items||[];if(!libraryProjects.length){const{data,error}=await client.from('library_projects').insert({user_id:owner,name:'Рабочее'}).select().single();if(error)return dbError(error);if(mode!==requested||uid()!==owner||seq!==libraryLoadSeq)return;libraryProjects=[data]}const saved=localStorage.getItem('focus-library-project');currentLibraryProjectId=libraryProjects.some(x=>x.id===saved)?saved:(currentLibraryProjectId&&libraryProjects.some(x=>x.id===currentLibraryProjectId)?currentLibraryProjectId:libraryProjects[0].id);localStorage.setItem('focus-library-project',currentLibraryProjectId);const libraryCount=$('#libraryCount');if(libraryCount)libraryCount.textContent=library.filter(x=>x.project_id===currentLibraryProjectId).length;renderLibrary(search);startLibraryRealtime()}
+async function loadLibrary(requested='library'){const client=ctx().client,owner=uid(),seq=++libraryLoadSeq,search=$('#libSearch')?.value??queries.get('library')??'';const[{data:projects,error:projectError},{data:items,error:itemError}]=await Promise.all([client.from('library_projects').select('*').order('name'),client.from('library_items').select('*').is('deleted_at',null).order('is_favorite',{ascending:false}).order('updated_at',{ascending:false})]);if(mode!==requested||uid()!==owner||seq!==libraryLoadSeq)return;if(projectError||itemError)return dbError(projectError||itemError);libraryProjects=projects||[];library=items||[];if(!libraryProjects.length){const{data,error}=await client.from('library_projects').insert({user_id:owner,name:'Рабочее'}).select().single();if(error)return dbError(error);if(mode!==requested||uid()!==owner||seq!==libraryLoadSeq)return;libraryProjects=[data]}const saved=localStorage.getItem('focus-library-project');currentLibraryProjectId=libraryProjects.some(x=>x.id===saved)?saved:(currentLibraryProjectId&&libraryProjects.some(x=>x.id===currentLibraryProjectId)?currentLibraryProjectId:libraryProjects[0].id);localStorage.setItem('focus-library-project',currentLibraryProjectId);const libraryCount=$('#libraryCount');if(libraryCount)libraryCount.textContent=library.filter(x=>x.project_id===currentLibraryProjectId).length;renderLibrary(search);startLibraryRealtime()}
 function queueLibraryRefresh(){clearTimeout(libraryRefreshTimer);libraryRefreshTimer=setTimeout(()=>{libraryRefreshTimer=null;if(mode==='library'&&uid())loadLibrary()},180)}
 function stopLibraryRealtime(){libraryLoadSeq++;clearTimeout(libraryRefreshTimer);clearInterval(libraryPoller);libraryRefreshTimer=null;libraryPoller=null;if(libraryChannel){ctx().client?.removeChannel(libraryChannel);libraryChannel=null}}
 function startLibraryRealtime(){const client=ctx().client,userId=uid();if(!client||!userId||mode!=='library')return;if(!libraryPoller)libraryPoller=setInterval(()=>{if(document.visibilityState==='visible'&&mode==='library')queueLibraryRefresh()},10000);if(libraryChannel)return;libraryChannel=client.channel(`focus-library-${userId}`).on('postgres_changes',{event:'*',schema:'public',table:'library_items',filter:`user_id=eq.${userId}`},queueLibraryRefresh).on('postgres_changes',{event:'*',schema:'public',table:'library_projects',filter:`user_id=eq.${userId}`},queueLibraryRefresh).subscribe()}
@@ -389,9 +435,9 @@ function clearVaultSession(){vaultExpiresAt=0;try{sessionStorage.removeItem(VAUL
 function vaultSessionMatchesUser(){try{const saved=JSON.parse(sessionStorage.getItem(VAULT_SESSION_KEY)||'null');return Boolean(uid()&&saved?.userId===uid()&&saved.expiresAt>Date.now())}catch{return false}}
 function armLock(){clearTimeout(lockTimer);if(!vaultKey)return;const remaining=vaultExpiresAt-Date.now();if(remaining<=0)return lockVault();lockTimer=setTimeout(lockVault,remaining)}
 function clearVaultMemory(){cancelVaultDrag();clearTimeout(lockTimer);lockTimer=null;vaultKey=null;vaultItems=[];revealTimers.forEach(clearTimeout);revealTimers.clear()}
-function lockVault(){clearVaultMemory();clearVaultSession();if(mode==='vault')closeDialog();if(mode==='vault')renderVaultGate('unlock')}
+function lockVault(){queries.delete('vault');clearVaultMemory();clearVaultSession();if(mode==='vault')closeDialog();if(mode==='vault')renderVaultGate('unlock')}
 async function loadVaultItems(){const owner=uid();const{data,error}=await ctx().client.from('vault_items').select('*').is('deleted_at',null).order('sort_order',{ascending:true}).order('updated_at',{ascending:false}).order('id',{ascending:true});if(mode!=='vault'||uid()!==owner||!vaultKey)return;if(error)return dbError(error);vaultRows=data||[];vaultItems=[];let bad=0;for(const row of vaultRows)try{vaultItems.push({...JSON.parse(dec.decode(await decrypt(vaultKey,row.envelope,`focus:vault-item:v1:${owner}:${row.id}`))),id:row.id})}catch{bad++}if(mode==='vault'&&uid()===owner&&vaultKey)renderVault(bad)}
-function renderVault(bad=0){$('#board').innerHTML=`<div class="module-shell"><div class="module-hero"><div><div class="module-kicker">Локальное расшифрование · AES-GCM</div><h2>Доступы</h2><p>Быстро копируйте логин или пароль. Секреты не участвуют в общем поиске.</p></div><div class="module-actions"><input class="module-input module-search" id="vaultSearch" placeholder="Найти сервис"><button class="module-button primary" id="vaultNew">＋ Добавить</button></div></div><div class="vault-toolbar"><span class="vault-health">● Хранилище разблокировано</span><button class="module-button" id="vaultLock">Заблокировать</button></div>${bad?`<div class="module-error">Не удалось расшифровать записей: ${bad}</div>`:''}<div class="module-grid vault-grid" id="vaultGrid"></div></div>`;drawVault();$('#vaultSearch').oninput=drawVault;$('#vaultNew').onclick=()=>vaultItemDialog();$('#vaultLock').onclick=lockVault;$('#vaultGrid').onclick=vaultAction;$('#vaultGrid').addEventListener('pointerdown',vaultPointerDown);armLock()}
+function renderVault(bad=0){$('#board').innerHTML=`<div class="module-shell"><div class="module-hero"><div><div class="module-kicker">Локальное расшифрование · AES-GCM</div><h2>Доступы</h2><p>Быстро копируйте логин или пароль. Секреты не участвуют в общем поиске.</p></div><div class="module-actions"><input class="module-input module-search" id="vaultSearch" placeholder="Найти сервис"><button class="module-button primary" id="vaultNew">＋ Добавить</button></div></div><div class="vault-toolbar"><span class="vault-health">● Хранилище разблокировано</span><button class="module-button" id="vaultLock">Заблокировать</button></div>${bad?`<div class="module-error">Не удалось расшифровать записей: ${bad}</div>`:''}<div class="module-grid vault-grid" id="vaultGrid"></div></div>`;$('#vaultSearch').value=queries.get('vault')||'';drawVault();$('#vaultSearch').oninput=drawVault;$('#vaultNew').onclick=()=>vaultItemDialog();$('#vaultLock').onclick=lockVault;$('#vaultGrid').onclick=vaultAction;$('#vaultGrid').addEventListener('pointerdown',vaultPointerDown);armLock()}
 function drawVault(){cancelVaultDrag();const term=($('#vaultSearch')?.value||'').toLowerCase(),items=vaultItems.filter(x=>!term||[x.title,x.username].join(' ').toLowerCase().includes(term)),grid=$('#vaultGrid');if(!grid)return;grid.classList.toggle('vault-reorder-disabled',!!term);grid.innerHTML=items.length?items.map(x=>`<article class="module-card vault-card" data-id="${x.id}"><div class="module-card-top"><h3>${esc(x.title)}</h3><div class="vault-card-tools">${x.url?'<button type="button" class="vault-open" data-act="open">Открыть сайт</button>':''}<button type="button" class="vault-edit" data-act="edit" aria-label="Изменить доступ «${esc(x.title)}»" title="Изменить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4.2-1 10.7-10.7a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z"/><path d="m14.8 6.2 3 3"/></svg></button></div></div><button type="button" class="vault-copy-field" data-act="login" aria-label="Скопировать логин"><span class="vault-field-label">Логин</span><span class="vault-field-value">${esc(x.username||'Не указан')}</span></button><div class="vault-password-row"><button type="button" class="vault-copy-field masked" data-act="password" aria-label="Скопировать пароль"><span class="vault-field-label">Пароль</span><span class="vault-field-value" data-password>••••••••••••</span></button><button type="button" class="vault-eye" data-act="reveal" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div></article>`).join(''):'<div class="module-empty"><h3>Нет карточек</h3><p>Добавьте первый доступ.</p></div>'}
 function vaultCanStartDrag(e,card,grid){return !vaultDrag&&!grid.classList.contains('vault-reorder-disabled')&&vaultKey&&mode==='vault'&&e.button===0&&!e.target.closest('button,a,input,textarea,select,label,[contenteditable="true"]')&&card&&!card.classList.contains('vault-dragging')}
 function vaultPointerDown(e){const grid=e.currentTarget,card=e.target.closest('.vault-card');if(!vaultCanStartDrag(e,card,grid))return;const drag={id:card.dataset.id,card,grid,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,lastX:e.clientX,lastY:e.clientY,offsetX:0,offsetY:0,started:false,moved:false,longPress:0,originNext:card.nextSibling};vaultDrag=drag;drag.onMove=event=>vaultPointerMove(event);drag.onUp=event=>endVaultDrag(event);drag.onCancel=()=>cancelVaultDrag();window.addEventListener('pointermove',drag.onMove,{passive:false});window.addEventListener('pointerup',drag.onUp);window.addEventListener('pointercancel',drag.onCancel);if(e.pointerType==='touch')drag.longPress=setTimeout(()=>startVaultDrag(drag),420)}
@@ -413,7 +459,7 @@ function createDialog(html,{id='moduleOverlay',overlayClass='',onClose}={}){cons
 function dialog(html){if($('#moduleOverlay'))closeDialog();return createDialog(html,{onClose:closeDialog})}
 function closeDialog(){clearPendingImages();$('#moduleOverlay')?.remove()}function formError(s){let n=$('#moduleError');if(n){n.className='module-error';n.textContent=s}}
 function dbError(e){renderMessage('Модули ещё не подключены',`Примените миграции из папки supabase/migrations в Supabase. ${e.message||''}`)}
-window.addEventListener('focus-auth-change',()=>{leaveShops();stopLibraryRealtime();const keepSession=vaultSessionMatchesUser();clearVaultMemory();if(!keepSession)clearVaultSession();closeDialog();if(mode)render()});window.addEventListener('pagehide',()=>{leaveShops();stopLibraryRealtime();clearVaultMemory()});window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='vault'&&!vaultKey)render();if(e.persisted&&mode==='library')loadLibrary();if(e.persisted&&mode==='shops')render()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='library')queueLibraryRefresh()});window.addEventListener('focus',()=>{if(mode==='library')queueLibraryRefresh()});
+window.addEventListener('focus-auth-change',()=>{checkOwner();leaveShops();stopLibraryRealtime();const keepSession=vaultSessionMatchesUser();clearVaultMemory();if(!keepSession)clearVaultSession();closeDialog();if(mode)render()});window.addEventListener('pagehide',()=>{leaveShops();stopLibraryRealtime();clearVaultMemory()});window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='vault'&&!vaultKey)render();if(e.persisted&&mode==='library')loadLibrary();if(e.persisted&&mode==='shops')render()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='library')queueLibraryRefresh()});window.addEventListener('focus',()=>{if(mode==='library')queueLibraryRefresh()});
 ['pointerdown','keydown'].forEach(type=>document.addEventListener(type,()=>{if(mode==='vault'&&vaultKey)armLock()},{passive:true}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&vaultDrag)cancelVaultDrag()});
 async function restore(){const saved=localStorage.getItem('focus_module_view');if(saved!=='library'&&saved!=='vault'&&saved!=='shops'&&saved!=='barcodes')return false;await setMode(saved,{persist:false});return true}

@@ -252,7 +252,7 @@ function resolveInput(text,idx){
   }
   return {rows,errors,duplicates,correct,calculated,lines};
 }
-function mount(board,toast){
+function mount(board,toast,retained=()=>false){
   board.innerHTML=`<div class="module-shell ean-shell">
     <div class="ean-bar">
       <div><strong>Справочник</strong> <span id="eanInfo" role="status"></span></div>
@@ -312,27 +312,46 @@ function mount(board,toast){
   const {client,user}=window.FocusModulesContext(),owner=user.id;
   root.dataset.owner=owner;
   const storage=client.storage.from('focus-catalogs'),path=owner+'/products.gz';
-  const active=()=>root.isConnected&&window.FocusModulesContext().user?.id===owner;
+  const active=()=>(root.isConnected||retained(root))&&window.FocusModulesContext().user?.id===owner;
   let products=[],idx=catalogIndex([]),file=null,filtered=[],rows=[],hits=[],index=0,labels=[],pages=[],busy=false,timer,request=0,correct='';
   const input=get('Ids'),part=get('Part'),nameInput=document.createElement('input');
   nameInput.className='module-input';nameInput.placeholder='Название товара (необязательно)';
   nameInput.setAttribute('aria-label','Название товара');nameInput.maxLength=60;
   get('Item').after(nameInput);
+  let loading=false,failed=false;
+  const waiting=()=>loading&&!products.length&&!file;
+  function showLoading(){
+    const list=get('Hits');
+    if(list.getAttribute('aria-busy')==='true')return;
+    get('Heading').textContent='Справочник';
+    get('Count').textContent='';
+    list.setAttribute('aria-busy','true');
+    list.innerHTML='<p>Загружаем справочник… Список ЛК уже можно вставить.</p>'+
+      '<div class="ean-placeholder" aria-hidden="true"></div>'.repeat(5);
+    rows=[];hits=[];correct='';action('correct').hidden=true;
+    report([],'');paint();
+  }
   function setProducts(items){
+    loading=false;failed=false;action('reload').disabled=false;
     products=items;idx=catalogIndex(items);
     get('Info').textContent=items.length.toLocaleString('ru-RU')+' товаров';
     if(!file&&!busy)resolve();
   }
   async function loadCatalog(){
     const seq=++request;
-    get('Info').textContent='Загружаем…';action('reload').disabled=true;
+    loading=true;
+    if(waiting())showLoading();
+    get('Info').textContent=products.length?'Обновляем…':'Загружаем…';action('reload').disabled=true;
     try{
       const {data,error}=await storage.download(path);
       if(error)throw error;
       const decoded=await new Response(data.stream().pipeThrough(new DecompressionStream('gzip'))).json();
       if(seq===request&&active())setProducts(decoded.rows);
     }catch{
-      if(seq===request)get('Info').textContent=products.length?'Не удалось обновить':'Недоступен · повторите загрузку или импортируйте Excel';
+      if(seq!==request||!active())return;
+      loading=false;failed=true;
+      if(!products.length&&!file)resolve();
+      get('Info').textContent=products.length?'Не удалось обновить':'Недоступен · повторите загрузку или импортируйте Excel';
     }finally{if(seq===request)action('reload').disabled=false}
   }
   async function publish(){
@@ -351,6 +370,7 @@ function mount(board,toast){
   }
   function resolve(){
     clearTimeout(timer);index=0;correct='';hits=[];
+    if(waiting())return showLoading();
     if(file){
       const q=input.value.trim().toLowerCase();
       filtered=file.rows.filter(r=>(!get('Multi').checked||r.options?.length>1)&&(!q||r.id?.includes(q)||r.name.toLowerCase().includes(q)||r.code.includes(q)||r.options?.some(c=>c.includes(q))));
@@ -379,7 +399,19 @@ function mount(board,toast){
     renderRows();paint();
   }
   function renderRows(){
+    const list=get('Hits');
+    if(list.hasAttribute('aria-busy')){
+      list.removeAttribute('aria-busy');
+      if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        list.animate?.([{opacity:0.35},{opacity:1}],{duration:240,easing:'ease-out'});
+    }
     const items=hits.length?hits:rows;
+    if(!items.length&&!file&&!products.length&&!correct){
+      get('Heading').textContent='Справочник';
+      get('Count').textContent='';
+      list.innerHTML=failed?'<p>Справочник недоступен. Нажмите «Обновить», чтобы попробовать снова.</p>':'<p>В справочнике пока нет товаров. Импортируйте файл Excel.</p>';
+      return;
+    }
     get('Heading').textContent=hits.length?(input.value.trim()?'Совпадения':'Справочник'):'К печати';
     get('Count').textContent=items.length?(hits.length?'Показано · ':'')+items.length:'';
     get('Hits').innerHTML=items.map((r,i)=>'<button data-hit="'+i+'" aria-pressed="'+(!hits.length&&index===i)+'"><span>'+escapeText(r.name||'Без названия')+'</span><small>'+(r.id?'ЛК '+escapeText(r.id)+' · ':'')+escapeText(r.code)+'</small></button>').join('')||'<p>Нет товаров для печати</p>';
@@ -448,6 +480,7 @@ function mount(board,toast){
     if(busy||e.target===get('File'))return;
     if(e.target===input){
       nameInput.value='';clearTimeout(timer);get('Summary').textContent='';get('Skipped').hidden=true;
+      if(waiting())return;
       rows=[];hits=[];index=0;get('Hits').replaceChildren();action('correct').hidden=true;
       paint();timer=setTimeout(resolve,130);return;
     }
@@ -513,7 +546,7 @@ function mount(board,toast){
     }catch{toast(op==='copy'?'Браузер не разрешил копирование. Скачайте PNG.':'Не удалось подготовить файл. Повторите попытку.')}
     finally{busy=false;enabled.forEach(el=>el.disabled=false);paint()}
   };
-  resolve();loadCatalog();
+  loadCatalog();
 }
 window.FocusBarcodes={catalogIndex,resolveInput,findProducts,mount,validate,encode,label,readRows,layout};
 })();

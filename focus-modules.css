@@ -190,3 +190,13 @@ html:not([data-theme="light"]) #shopGrid .vault-field-label{color:#d5bda9}
 .ean-shell #eanActions .primary:hover{background:var(--accent-hover)!important}
 .ean-shell .ean-form button[data-action=clear]{background:transparent!important;border-color:transparent!important}
 @media(min-width:931px){#eanHits{height:0}}
+
+#eanHits[aria-busy] p{font-size:13px;line-height:1.55;margin:10px 0 16px}
+.ean-placeholder{padding:15px 12px;border-bottom:1px solid var(--line)}
+.ean-placeholder::before,.ean-placeholder::after{content:"";display:block;width:73%;height:12px;border-radius:4px;background:rgba(254,232,208,.12)}
+.ean-placeholder::after{width:44%;height:9px;margin-top:10px}
+.ean-placeholder:nth-child(odd)::before{width:58%}
+@media(prefers-reduced-motion:no-preference){
+  .ean-placeholder{animation:ean-pulse 1.2s ease-in-out infinite alternate}
+  @keyframes ean-pulse{from{opacity:.45}to{opacity:1}}
+}
