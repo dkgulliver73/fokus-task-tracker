@@ -26,7 +26,7 @@ const shopCities={'64':'Балаково','73':'Ульяновск'};
 function parseShopAddress(address){
   const prefix=/^\s*(?:мг|mg)[\s-]*(64|73)(?!\d)[\s,.:–—-]*/i.exec(address);
   const rest=address.slice(prefix?.[0].length||0);
-  const city=/^\s*(блк|влс|улн|бкл|дмт|ишв|нул)(?:[\s,.:–—-]+|$)/i.exec(rest);
+  const city=/^\s*(блк|влс|улн|бкл|дмт|ишв|нул|чрд)(?:[\s,.:–—-]+|$)/i.exec(rest);
   const code=city?(/^(блк|влс)$/i.test(city[1])?'64':'73'):prefix?.[1]||'';
   return {code,title:rest.slice(city?.[0].length||0).trim()};
 }
