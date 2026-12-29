@@ -2,6 +2,22 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="form-action 'none'">
+  <script id="formSafety">
+    // All Focus forms save through JS. Never fall back to a browser submission.
+    document.addEventListener('submit', event => event.preventDefault(), true);
+    function cleanFormURL(){
+      const url = new URL(location.href);
+      if ([...url.searchParams.keys()].some(key => /^(password|confirm|pw)$/i.test(key))) {
+        url.search = '';
+        history.replaceState(history.state, '', url.href);
+      }
+    }
+    cleanFormURL();
+    window.addEventListener('pageshow', cleanFormURL);
+    window.addEventListener('popstate', cleanFormURL);
+  </script>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b0d12" id="themeColor">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -2122,6 +2138,6 @@ window.FocusModulesContext=()=>({client:cloudClient,user:cloudUser,projects});
 </script>
 <script src="./shop-excel.js?v=2"></script>
 <script src="./barcodes.js?v=3"></script>
-<script src="./focus-modules.js?v=ean-1"></script>
+<script src="./focus-modules.js?v=secure-1"></script>
 </body>
 </html>
