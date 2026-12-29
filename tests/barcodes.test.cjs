@@ -55,12 +55,15 @@ test('Catalog searches alternate codes and prioritizes exact product IDs over pa
  assert.deepEqual(findProducts(rows,'лимонад ВОДА'),[item]);
  assert.equal(findProducts(rows,'').length,30);
 });
-test('LK paste preserves order, leading zeroes, duplicates and original Excel line numbers',()=>{
+test('LK paste preserves order, leading zeroes and original Excel line numbers',()=>{
   const {resolveList}=new Function('window',src+';return window.FocusBarcodes')({});
   const items=new Map([['04',{id:'04',name:'Вафли',code:'4607015230444'}],['20699',{id:'20699',name:'Лимонад',code:'4600831000383'}]]);
-  const {found,missing}=resolveList('Код товара\tНазвание\r\n20699\tА\r\n\r\n04\tБ\r\n4\r\n 20699 \r\n',items);
-  assert.deepEqual(found.map(r=>r.id),['20699','04','20699']);
+  items.set('7',{...items.get('04'),id:'7'});
+  const {found,missing,duplicates}=resolveList('Код товара\tНазвание\r\n20699\tА\r\n\r\n04\tБ\r\n4\r\n 20699 \r\n7\r\n20699\r\n',items);
+  assert.deepEqual(found.map(r=>r.id),['20699','04']);
+  assert.equal(duplicates,3);
+  assert.equal(layout(found.map(r=>label(r,37.29,true)),2).flat().length,4);
   assert.deepEqual(missing,['Строка 5 · 4']);
   found[0].code='other';
-  assert.equal(found[2].code,items.get('20699').code);
+  assert.equal(items.get('20699').code,'4600831000383');
 });

@@ -181,7 +181,8 @@ function findProducts(items,query){
   return exact.concat(hits).slice(0,30);
 }
 function resolveList(text,byId){
-  const found=[],missing=[];
+  const found=[],missing=[],seen=new Set();
+  let duplicates=0;
   let first=true;
   for(const [i,line] of text.split(/\r\n?|\n/).entries()){
     const id=line.split('\t',1)[0].trim();
@@ -189,10 +190,12 @@ function resolveList(text,byId){
     if(first&&/^(лк|код(?:\s+товара)?)$/i.test(id)){first=false;continue}
     first=false;
     const product=byId.get(id);
-    if(product)found.push({...product});
-    else missing.push('Строка '+(i+1)+' · '+id);
+    if(!product){missing.push('Строка '+(i+1)+' · '+id);continue}
+    if(seen.has(product.code)){duplicates++;continue}
+    seen.add(product.code);
+    found.push({...product});
   }
-  return {found,missing};
+  return {found,missing,duplicates};
 }
 function mount(board,toast){
   board.innerHTML=`<div class="module-shell ean-shell">
@@ -219,7 +222,7 @@ function mount(board,toast){
         </div>
         <div id="eanList" hidden>
           <label>ЛК товаров<textarea id="eanIds" class="module-input" rows="6" placeholder="Вставьте столбец из Excel"></textarea></label>
-          <p>Один ЛК на строку. Повторы печатаются в порядке вставки. Если столбцов несколько, используем первый.</p>
+          <p>Один ЛК на строку. Каждый штрихкод печатается один раз в порядке первого появления. Если столбцов несколько, используем первый.</p>
           <div id="eanSummary" role="status"></div>
           <details id="eanSkipped" hidden><summary></summary><pre></pre></details>
           <button class="module-button" data-action="clear">Очистить</button>
@@ -280,9 +283,9 @@ function mount(board,toast){
       one=item?{...item}:null;
     }
     if(target===get('Id'))return;
-    const {found,missing}=resolveList(get('Ids').value,byId);
+    const {found,missing,duplicates}=resolveList(get('Ids').value,byId);
     pasted=found;
-    get('Summary').textContent=byId.size&&found.length+missing.length?'К печати · '+found.length:'';
+    get('Summary').textContent=byId.size&&found.length+missing.length?'К печати · '+found.length+(duplicates?' · Пропущено дублей · '+duplicates:''):'';
     const skipped=get('Skipped');
     skipped.hidden=!byId.size||!missing.length;
     skipped.querySelector('summary').textContent='Нет в справочнике с EAN-13 · '+missing.length;
@@ -394,7 +397,12 @@ function mount(board,toast){
     if(e.target===get('Lookup')){clearTimeout(timer);selected=null;get('Hits').replaceChildren();paint();timer=setTimeout(lookup,180);return}
     if(e.target===get('Search')||e.target===get('Multi'))return filter();
     if(e.target===get('Part'))return selectPart();
-    if(e.target===get('Options'))(browsing?selected:list?pasted[index]:batch?rows[index]:one).code=e.target.value;
+    if(e.target===get('Options')){
+      const row=browsing?selected:list?pasted[index]:batch?rows[index]:one;
+      if(list&&pasted.some(item=>item!==row&&item.code===e.target.value)){
+        toast('Этот штрихкод уже есть в списке печати');
+      }else row.code=e.target.value;
+    }
     paint();
   };
   get('File').onchange=async e=>{
