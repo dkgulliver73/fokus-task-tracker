@@ -165,3 +165,9 @@ html[data-theme=light] .ean-shell .ean-error{color:#a32214!important}
 #eanBatch [data-action=publish]{margin-bottom:8px}
 .ean-switch{flex-wrap:wrap}
 @media(max-width:620px){.ean-switch button{font-size:12px;padding:8px 6px}}
+#eanMode{width:fit-content;margin-bottom:16px}
+#eanList #eanIds{height:150px;min-height:90px;resize:vertical;padding:10px 12px;font:15px/1.5 ui-monospace,monospace}
+#eanList p,#eanSummary,#eanSkipped,#eanAvailability{margin:10px 0;font-size:13px;line-height:1.55}
+#eanSummary{font-weight:650}
+#eanSkipped summary{cursor:pointer;color:var(--accent-hover)}
+#eanSkipped pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto}
