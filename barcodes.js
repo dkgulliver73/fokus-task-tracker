@@ -245,8 +245,10 @@ function mount(board,toast){
       </section>
       <section class="module-card ean-result">
         <div class="ean-line"><strong>Предпросмотр</strong><span id="eanMeasure"></span></div>
-        <div id="eanItem" hidden></div>
-        <label id="eanChoose" hidden>Штрихкод товара<select class="module-input" id="eanOptions"></select></label>
+        <div id="eanChoose" hidden>
+          <div id="eanItem"></div>
+          <select class="module-input" id="eanOptions" aria-label="Штрихкод товара"></select>
+        </div>
         <div id="eanPaper"></div>
         <div id="eanPager" hidden><button data-action="prev" class="module-button" aria-label="Предыдущий код">‹</button><span></span><button data-action="next" class="module-button" aria-label="Следующий код">›</button></div>
         <div id="eanActions">
@@ -361,10 +363,18 @@ function mount(board,toast){
     labels=problem?[]:data.map(row=>({...label(row,width,get('Digits').checked),code:row.code}));
     pages=labels.length?layout(labels,copies):[];
     const row=data[index];
-    get('Item').hidden=!row?.id;
-    get('Item').textContent=row?.id?row.id+' · '+row.name:'';
-    get('Choose').hidden=!(row?.options?.length>1);
-    if(!get('Choose').hidden)get('Options').replaceChildren(...row.options.map(c=>new Option(c,c,false,c===row.code)));
+    const options=get('Options');
+    get('Choose').hidden=!row?.id;
+    if(row?.id){
+      const caption=row.id+' · '+row.name;
+      if(get('Item').textContent!==caption){
+        get('Item').title=get('Item').textContent=caption;
+        get('Item').scrollTop=0;
+      }
+      options.replaceChildren(...row.options.map(c=>new Option(c,c,false,c===row.code)));
+      options.disabled=row.options.length<2;
+      options.title=options.disabled?'Единственный штрихкод':'Выбрать другой штрихкод';
+    }
     const current=labels[index];
     get('Measure').textContent=current?[width,current.height].map(n=>Number(n.toFixed(2)).toLocaleString('ru-RU')).join(' × ')+' мм':'';
     const hint=unavailable?'Ожидаем справочник':list?(get('Ids').value.trim()?'Нет подходящих товаров':'Вставьте список ЛК'):singleLk?(get('Id').value.trim()?'ЛК не найден среди товаров с EAN-13':'Введите ЛК товара'):'';
