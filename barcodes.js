@@ -10,7 +10,7 @@ function validate(value){
   const base=digits.slice(0,12);
   const sum=[...base].reduce((n,c,i)=>n+Number(c)*(i%2?3:1),0);
   const check=(10-sum%10)%10;
-  if(digits.length===13&&Number(digits[12])!==check)return {error:'Неверная контрольная цифра. Ожидается '+check};
+  if(digits.length===13&&Number(digits[12])!==check)return {error:'Неверная контрольная цифра. Ожидается '+check,suggestion:base+check};
   return {code:base+check,calculated:digits.length===12};
 }
 function encode(code){
@@ -127,6 +127,7 @@ function mount(board,toast){
         <div id="eanSingle">
           <label>Штрихкод<input id="eanCode" class="module-input" type="text" inputmode="numeric" autocomplete="off" placeholder="12 или 13 цифр"></label>
           <div id="eanCheck" role="status"></div>
+          <button type="button" class="module-button" data-action="correct" hidden></button>
           <label>Название товара<input class="module-input" id="eanName" placeholder="Необязательно" maxlength="60"></label>
         </div>
         <div id="eanBatch" hidden>
@@ -162,6 +163,9 @@ function mount(board,toast){
   function paint(){
     const code=validate(get('Code').value),msg=get('Check'),entered=get('Code').value.trim();
     msg.textContent=!entered?'Для 12 цифр рассчитаем контрольную.':code.error||(code.calculated?'С контрольной цифрой · '+code.code:'Контрольная цифра верна');
+    const correct=action('correct');
+    correct.hidden=!code.suggestion;
+    correct.textContent=code.suggestion?'Использовать '+code.suggestion:'';
     msg.classList.toggle('ean-error',!!entered&&!!code.error);
     const data=batch?rows:code.error?[]:[{...code,name:get('Name').value.trim()}];
     const width=get('Width').valueAsNumber,copies=get('Copies').valueAsNumber;
@@ -171,7 +175,7 @@ function mount(board,toast){
     pages=labels.length?layout(labels,copies):[];
     const current=labels[index];
     get('Measure').textContent=current?[width,current.height].map(n=>Number(n.toFixed(2)).toLocaleString('ru-RU')).join(' × ')+' мм':'';
-    get('Paper').innerHTML=current?current.svg:'<span>'+(problem||(batch?'Загрузите список Excel':entered?'Проверьте код':'Введите код товара'))+'</span>';
+    get('Paper').innerHTML=current?current.svg:'<span>'+(problem||(batch?'Загрузите список Excel':code.suggestion?'Сверьте первые 12 цифр с товаром. Если они верны, примените предложенный номер.':entered?'Проверьте код':'Введите код товара'))+'</span>';
     get('Pager').hidden=labels.length<2;
     get('Pager').querySelector('span').textContent=(index+1)+' из '+labels.length;
     action('prev').disabled=index===0;action('next').disabled=index>=labels.length-1;
@@ -204,6 +208,11 @@ function mount(board,toast){
       get('Single').hidden=batch;get('Batch').hidden=!batch;paint();return;
     }
     const op=b.dataset.action;
+    if(op==='correct'){
+      const input=get('Code'),{suggestion}=validate(input.value);
+      if(suggestion){input.value=suggestion;paint();input.focus()}
+      return;
+    }
     if(op==='file')return get('File').click();
     if(op==='prev'||op==='next'){index+=op==='next'?1:-1;paint();return}
     const current=labels[index];if(!current)return;

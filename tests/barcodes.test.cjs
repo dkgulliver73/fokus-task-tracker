@@ -28,3 +28,11 @@ test('A4 pagination and copy counts',()=>{
   assert.equal(pages.flat().length,100);
   for(const {x,y} of pages.flat())assert.ok(x>=0&&y>=0&&x+l.width<=210&&y+l.height<=297);
 });
+test('Existing product numbers require explicit confirmation before checksum correction',()=>{
+  const result=validate('4600831000386');
+  assert.equal(result.code,undefined);
+  assert.equal(result.suggestion,'4600831000383');
+  assert.equal(validate(result.suggestion).code,result.suggestion);
+  assert.equal(validate('4 607002 653393').code,'4607002653393');
+  assert.equal(validate('46070026533').suggestion,undefined);
+});

@@ -124,6 +124,8 @@ html:not([data-theme="light"]) #shopGrid .vault-field-label{color:#d5bda9}
 #eanCode{font:600 19px ui-monospace,monospace;letter-spacing:.07em}
 .ean-form p,#eanMeasure,#eanStatus,#eanCheck,#eanReport,#eanPager{font-size:13px;line-height:1.55;color:inherit;opacity:.86;margin:0;overflow-wrap:anywhere}
 #eanCheck{margin:7px 0 16px}
+.ean-shell [data-action="correct"]:not([hidden]){margin:0 0 16px;color:var(--accent);font-weight:700}
+#eanPaper span{max-width:36ch;line-height:1.55}
 #eanBatch p,#eanReport{margin:10px 0}
 #eanReport details{max-height:160px;overflow:auto;cursor:pointer}
 .ean-shell .ean-error{color:#ffac93!important}
