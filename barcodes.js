@@ -65,25 +65,77 @@ function download(blob,name){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
+function cellValue(cell){
+  const v=cell.value;
+  const raw=v&&typeof v==='object'&&'result' in v?v.result:v;
+  if(typeof raw==='number'&&Number.isSafeInteger(raw)&&raw>=0)
+    return String(raw).padStart(/^0{1,13}$/.test(cell.numFmt)?cell.numFmt.length:0,'0');
+  return typeof raw==='string'?raw.trim():'';
+}
 function readRows(sheet){
-  const rows=[],errors=[],seen=new Set();
-  let first=true;
+  const rows=[],errors=[],seen=new Set(),groups=new Map();
+  let catalog=null,count=0;
   sheet.eachRow((line,n)=>{
-    if(rows.length+errors.length>=500)throw Error('До 500 строк за одну загрузку');
-    const cell=line.getCell(1),value=cell.value;
-    if(value==null&&!line.getCell(2).text.trim())return;
-    if(first&&/^(ean([\s-]?13)?|штрих[ -]?код|код|gtin([\s-]?13)?)$/i.test(cell.text.trim())){first=false;return}
-    first=false;
-    const input=typeof value==='number'&&Number.isSafeInteger(value)?String(value).padStart(/^0{13}$/.test(cell.numFmt)?13:0,'0'):typeof value==='string'?value:'';
+    const a=line.getCell(1),b=line.getCell(2),c=line.getCell(3);
+    const input=cellValue(a),name=b.text.trim();
+    if(a.value==null&&!name&&c.value==null)return;
+    if(catalog===null){
+      const header=/^код\s*товара$/i.test(input)||/^штрих[\s-]*код$/i.test(c.text.trim());
+      catalog=header||c.value!=null;
+      if(header||(!catalog&&/^(ean([\s-]?13)?|штрих[ -]?код|код|gtin([\s-]?13)?)$/i.test(input)))return;
+    }
+    if(++count>100000)throw RangeError('До 100 000 строк за одну загрузку');
+    if(catalog){
+      if(!input){errors.push('Строка '+n+' · Нет кода товара');return}
+      if(!groups.has(input))groups.set(input,{id:input,name,codes:new Set()});
+      const group=groups.get(input);
+      if(!group.name)group.name=name;
+      // The product register must supply a complete EAN. Never synthesize a missing digit.
+      const result=validate(cellValue(c));
+      if(result.code&&!result.calculated)group.codes.add(result.code);
+      return;
+    }
     const result=validate(input);
     if(result.error||seen.has(result.code)){
       errors.push('Строка '+n+' · '+(result.error||'Повтор '+result.code));return;
     }
-    const name=line.getCell(2).text.trim();
     if(name.length>60){errors.push('Строка '+n+' · Название длиннее 60 символов');return}
     seen.add(result.code);rows.push({...result,name});
   });
-  return {rows,errors};
+  for(const {id,name,codes} of groups.values()){
+    const options=[...codes];
+    if(options.length)rows.push({id,name,code:options[0],options});
+    else errors.push(id+' · '+name+' · Нет валидного EAN-13');
+  }
+  return {rows,errors,catalog:!!catalog};
+}
+async function importFile(file){
+  const bytes=await file.arrayBuffer();
+  if(location.protocol==='file:'||!window.Worker){
+    const Excel=await window.ShopExcel.engine(),book=new Excel.Workbook();
+    await book.xlsx.load(bytes);
+    return readRows(book.worksheets[0]);
+  }
+  const worker=new Worker('./barcode-import-worker.js?v=1');
+  try{
+    return await new Promise((resolve,reject)=>{
+      worker.onmessage=({data})=>data.failure?reject(Error(data.failure)):resolve(data);
+      worker.onerror=()=>reject(Error('Не удалось загрузить обработчик Excel'));
+      worker.postMessage(bytes,[bytes]);
+    });
+  }finally{worker.terminate()}
+}
+async function exportCatalog(rows,errors){
+  const Excel=await window.ShopExcel.engine(),book=new Excel.Workbook();
+  const sheet=book.addWorksheet('Выбранные коды');
+  sheet.columns=[{header:'Код товара',width:18},{header:'Наименование',width:55},{header:'Штрих-код',width:20}];
+  for(const row of rows)sheet.addRow([row.id,row.name,row.code]);
+  if(errors.length){
+    const skipped=book.addWorksheet('Пропущено');
+    skipped.getColumn(1).width=90;
+    for(const text of errors)skipped.addRow([text]);
+  }
+  download(new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'EAN-13.xlsx');
 }
 function layout(labels,copies){
   const stepX=labels[0].width+4,stepY=Math.max(...labels.map(l=>l.height))+4;
@@ -132,9 +184,15 @@ function mount(board,toast){
         </div>
         <div id="eanBatch" hidden>
           <strong>Первый лист .xlsx</strong>
-          <p>A — штрихкод, B — название товара по желанию. До 500 строк. Для кодов с нулём в начале выберите текстовый формат.</p>
+          <p>A — код товара, B — наименование, C — штрих-код. Для каждого товара выберем первый верный EAN-13 из файла. До 100 000 строк, 25 МБ.</p><p>Также можно загрузить прежний формат из двух столбцов — штрихкод и название.</p>
           <input type="file" id="eanFile" accept=".xlsx" hidden><button class="module-button" data-action="file">Выбрать файл</button>
           <div id="eanReport" role="status"></div>
+          <button class="module-button" data-action="excel" hidden>Скачать весь результат Excel</button>
+          <div id="eanFilter" hidden>
+            <input id="eanSearch" class="module-input" type="search" aria-label="Поиск товара" placeholder="Код, название или штрихкод">
+            <label id="eanMultiLabel"><input type="checkbox" id="eanMulti">Только с несколькими кодами</label>
+            <label id="eanPartLabel">Партия для печати и ZIP<select id="eanPart" class="module-input"></select></label>
+          </div>
         </div>
         <div class="ean-options"><label>Ширина, мм<input class="module-input" type="number" id="eanWidth" min="30" max="74" value="37.29" step="any"></label>
           <label>Копий на код<input class="module-input" type="number" id="eanCopies" min="1" max="100" value="1"></label></div>
@@ -143,6 +201,8 @@ function mount(board,toast){
       </section>
       <section class="module-card ean-result">
         <div class="ean-line"><strong>Предпросмотр</strong><span id="eanMeasure"></span></div>
+        <div id="eanItem" hidden></div>
+        <label id="eanChoose" hidden>Штрихкод товара<select class="module-input" id="eanOptions"></select></label>
         <div id="eanPaper"></div>
         <div id="eanPager" hidden><button data-action="prev" class="module-button" aria-label="Предыдущий код">‹</button><span></span><button data-action="next" class="module-button" aria-label="Следующий код">›</button></div>
         <div id="eanActions">
@@ -160,6 +220,21 @@ function mount(board,toast){
   const root=board.querySelector('.ean-shell'),get=id=>root.querySelector('#ean'+id);
   const action=name=>root.querySelector('[data-action="'+name+'"]');
   let batch=false,rows=[],index=0,labels=[],pages=[],busy=false;
+  let all=[],errors=[],filtered=[],catalog=false;
+  const size=100;
+  function selectPart(){
+    const start=Number(get('Part').value)||0;
+    rows=filtered.slice(start,start+size);index=0;paint();
+  }
+  function filter(){
+    const query=get('Search').value.trim().toLowerCase();
+    filtered=all.filter(r=>(!get('Multi').checked||r.options?.length>1)&&
+      (!query||r.id?.toLowerCase().includes(query)||r.name.toLowerCase().includes(query)||r.code.includes(query)||r.options?.some(c=>c.includes(query))));
+    const parts=get('Part');parts.replaceChildren();
+    for(let i=0;i<filtered.length;i+=size)parts.add(new Option((i+1)+'–'+Math.min(filtered.length,i+size)+' из '+filtered.length,i));
+    get('PartLabel').hidden=filtered.length<=size;
+    selectPart();
+  }
   function paint(){
     const code=validate(get('Code').value),msg=get('Check'),entered=get('Code').value.trim();
     msg.textContent=!entered?'Для 12 цифр рассчитаем контрольную.':code.error||(code.calculated?'С контрольной цифрой · '+code.code:'Контрольная цифра верна');
@@ -173,9 +248,14 @@ function mount(board,toast){
       !Number.isInteger(copies)||copies<1||copies>100?'От 1 до 100 копий':data.length*copies>2000?'До 2 000 этикеток за раз. Уменьшите число копий.':'';
     labels=problem?[]:data.map(row=>({...label(row,width,get('Digits').checked),code:row.code}));
     pages=labels.length?layout(labels,copies):[];
+    const row=batch&&rows[index];
+    get('Item').hidden=!row?.id;
+    get('Item').textContent=row?.id?row.id+' · '+row.name:'';
+    get('Choose').hidden=!(row?.options?.length>1);
+    if(!get('Choose').hidden)get('Options').replaceChildren(...row.options.map(c=>new Option(c,c,false,c===row.code)));
     const current=labels[index];
     get('Measure').textContent=current?[width,current.height].map(n=>Number(n.toFixed(2)).toLocaleString('ru-RU')).join(' × ')+' мм':'';
-    get('Paper').innerHTML=current?current.svg:'<span>'+(problem||(batch?'Загрузите список Excel':code.suggestion?'Сверьте первые 12 цифр с товаром. Если они верны, примените предложенный номер.':entered?'Проверьте код':'Введите код товара'))+'</span>';
+    get('Paper').innerHTML=current?current.svg:'<span>'+(problem||(batch?(all.length?'Нет совпадений':errors.length?'Нет валидных кодов':'Загрузите список Excel'):code.suggestion?'Сверьте первые 12 цифр с товаром. Если они верны, примените предложенный номер.':entered?'Проверьте код':'Введите код товара'))+'</span>';
     get('Pager').hidden=labels.length<2;
     get('Pager').querySelector('span').textContent=(index+1)+' из '+labels.length;
     action('prev').disabled=index===0;action('next').disabled=index>=labels.length-1;
@@ -185,19 +265,31 @@ function mount(board,toast){
     }
     get('Status').textContent=current?('Этикеток · '+(labels.length*copies)+'    /    Листов A4 · '+pages.length):'';
   }
-  root.oninput=e=>{if(!busy&&e.target!==get('File'))paint()};
+  root.oninput=e=>{
+    if(busy||e.target===get('File'))return;
+    if(e.target===get('Search')||e.target===get('Multi'))return filter();
+    if(e.target===get('Part'))return selectPart();
+    if(e.target===get('Options'))rows[index].code=e.target.value;
+    paint();
+  };
   get('File').onchange=async e=>{
     const file=e.target.files[0];if(!file)return;
     const report=get('Report');
-    rows=[];index=0;paint();report.textContent='Читаем файл…';action('file').disabled=true;
+    all=[];errors=[];get('Search').value='';get('Multi').checked=false;
+    get('Filter').hidden=action('excel').hidden=true;
+    filter();report.textContent='Читаем файл…';action('file').disabled=true;
     try{
-      if(!/\.xlsx$/i.test(file.name)||file.size>5242880){report.textContent='Выберите файл .xlsx до 5 МБ';return}
-      const Excel=await window.ShopExcel.engine(),book=new Excel.Workbook();
-      await book.xlsx.load(await file.arrayBuffer());
-      const result=readRows(book.worksheets[0]);rows=result.rows;
-      report.innerHTML='<p>'+escapeText(file.name)+'</p>Принято · '+rows.length+' · Дополнено до 13 цифр · '+rows.filter(r=>r.calculated).length;
-      if(result.errors.length)report.innerHTML+='<details open><summary>Пропущено · '+result.errors.length+'</summary>'+result.errors.map(s=>'<p class="ean-error">'+escapeText(s)+'</p>').join('')+'</details>';
-    }catch(err){report.textContent=err.message==='До 500 строк за одну загрузку'?err.message:'Не удалось прочитать файл .xlsx'}
+      if(!/\.xlsx$/i.test(file.name)||file.size>25*1024*1024){report.textContent='Выберите файл .xlsx до 25 МБ';return}
+      const result=await importFile(file);
+      all=result.rows;errors=result.errors;catalog=result.catalog;
+      const multi=all.filter(r=>r.options?.length>1).length;
+      report.innerHTML='<p>'+escapeText(file.name)+'</p>'+(catalog?'Товаров с EAN-13 · '+all.length+' · С несколькими кодами · '+multi:'Принято · '+all.length+' · Дополнено до 13 цифр · '+all.filter(r=>r.calculated).length);
+      if(errors.length)report.innerHTML+='<details><summary>Пропущено · '+errors.length+'</summary>'+errors.slice(0,100).map(s=>'<p class="ean-error">'+escapeText(s)+'</p>').join('')+(errors.length>100?'Показаны первые 100':'')+'</details>';
+      action('excel').hidden=!catalog;
+      get('Filter').hidden=!all.length;
+      get('MultiLabel').hidden=!multi;
+      filter();
+    }catch(err){report.textContent=err.message.startsWith('До ')?err.message:'Не удалось прочитать файл .xlsx'}
     finally{action('file').disabled=false;e.target.value='';index=0;paint()}
   };
   root.onclick=async e=>{
@@ -215,14 +307,15 @@ function mount(board,toast){
     }
     if(op==='file')return get('File').click();
     if(op==='prev'||op==='next'){index+=op==='next'?1:-1;paint();return}
-    const current=labels[index];if(!current)return;
+    const current=labels[index];if(!current&&op!=='excel')return;
     const filename=batch?'EAN-13':current.code;
     busy=true;
-    const enabled=[...root.querySelectorAll('button:enabled,input:enabled')];
+    const enabled=[...root.querySelectorAll('button:enabled,input:enabled,select:enabled')];
     enabled.forEach(el=>el.disabled=true);
     get('Status').textContent='Подготовка…';
     try{
-      if(op==='copy'){
+      if(op==='excel')await exportCatalog(all,errors);
+      else if(op==='copy'){
         await navigator.clipboard.write([new ClipboardItem({'image/png':png(current)})]);
         toast('Изображение скопировано','success');
       }else if(op==='print')printLabels(labels,pages);
@@ -234,8 +327,9 @@ function mount(board,toast){
         for(const [i,l] of labels.entries()){
           if(!root.isConnected)return;
           get('Status').textContent='Готовим архив · '+(i+1)+' из '+labels.length;
-          files[l.code+'.svg']=zip.strToU8(l.svg);
-          files[l.code+'.png']=new Uint8Array(await (await png(l)).arrayBuffer());
+          const key=l.code+(files[l.code+'.svg']?'_'+(i+1):'');
+          files[key+'.svg']=zip.strToU8(l.svg);
+          files[key+'.png']=new Uint8Array(await (await png(l)).arrayBuffer());
         }
         download(new Blob([zip.zipSync(files,{level:0})],{type:'application/zip'}),filename+'.zip');
       }

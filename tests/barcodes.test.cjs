@@ -16,7 +16,7 @@ test('EAN-13 symbol and safe SVG text',()=>{
 });
 test('Excel header, duplicate and invalid check digit',()=>{
   const values=['EAN-13','400638133393','4006381333931','4006381333939'];
-  const {rows,errors}=readRows({eachRow:fn=>values.forEach((v,i)=>fn({getCell:n=>({text:n===1?v:'Товар',value:v})},i+1))});
+  const {rows,errors}=readRows({eachRow:fn=>values.forEach((v,i)=>fn({getCell:n=>({text:n===1?v:n===2?'Товар':'',value:n===1?v:null})},i+1))});
   assert.equal(rows.length,1);
   assert.match(errors[0],/Строка 3 · Повтор/);
   assert.match(errors[1],/Строка 4 · Неверная/);
@@ -35,4 +35,14 @@ test('Existing product numbers require explicit confirmation before checksum cor
   assert.equal(validate(result.suggestion).code,result.suggestion);
   assert.equal(validate('4 607002 653393').code,'4607002653393');
   assert.equal(validate('46070026533').suggestion,undefined);
+});
+const Excel=require('../vendor/exceljs-4.4.0.min.js');
+test('Product register groups nonadjacent lines and selects only existing valid EANs',()=>{
+ const sheet=new Excel.Workbook().addWorksheet('Лист1');
+ sheet.addRows([['Код товара','Наименование','Штрих-код'],[2,'Разруб мяса',2],[20699,'Лимонад','4600831000386'],[4,'Вафли',4607015230444],[20699,'Лимонад',4600831000383],[4,'Вафли',4607015230444],[4,'Вафли','0123456789012'],[5,'Нет цифры',460083100038],[6,'Ошибка',4600831000386]]);
+ const {rows,errors,catalog}=readRows(sheet);
+ assert.ok(catalog);
+ assert.deepEqual(rows.map(r=>[r.id,r.code]),[['20699','4600831000383'],['4','4607015230444']]);
+ assert.deepEqual(rows[1].options,['4607015230444','0123456789012']);
+ assert.equal(errors.length,3);
 });
