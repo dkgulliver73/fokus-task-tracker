@@ -10,7 +10,10 @@ function needAuth(){if(!ctx().client||!uid()){renderMessage('Войдите в F
 function renderMessage(title,text){$('#board').innerHTML=`<div class="module-shell"><div class="module-empty"><h3>${esc(title)}</h3><p>${esc(text)}</p></div></div>`}
 function resetLibrarySelection(){librarySelectionMode=false;librarySelectedIds.clear();libraryLastSelectedId=null}
 async function setMode(next,{persist=true}={}){if(mode==='library'&&next!=='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=next;if(persist)localStorage.setItem('focus_module_view',next);document.body.classList.toggle('module-mode',!!mode);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.module===mode));if(mode)await render();}
-document.querySelectorAll('[data-module]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.module)));
+document.querySelectorAll('[data-module]').forEach(button=>button.addEventListener('click',()=>{
+  if(button.dataset.module===mode)return;
+  setMode(button.dataset.module);
+}));
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(mode==='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=null;localStorage.removeItem('focus_module_view');document.body.classList.remove('module-mode');$('.topbar h1').textContent=b.dataset.view==='done'?'Выполненные':b.dataset.view==='inbox'?'Входящие':'Задачи';document.querySelectorAll('[data-module]').forEach(x=>x.classList.remove('active'));setTimeout(()=>window.render?.(),0)}));
 async function render(){if(!mode)return;const requested=mode;if(needAuth())return;
 if(mode==='barcodes'){
