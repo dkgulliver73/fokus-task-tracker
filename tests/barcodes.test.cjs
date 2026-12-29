@@ -1,0 +1,30 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const src=require('node:fs').readFileSync(require.resolve('../barcodes.js'),'utf8');
+const {validate,encode,label,layout,readRows}=new Function('window',src+';return window.FocusBarcodes')({});
+test('EAN-13 checksum and leading zero',()=>{
+  assert.equal(validate('400638133393').code,'4006381333931');
+  assert.equal(validate('0 123456 789012').code,'0123456789012');
+  for(const input of ['4006381333932','-400638133393','123','400638133393x'])assert.ok(validate(input).error);
+});
+test('EAN-13 symbol and safe SVG text',()=>{
+  const code='4006381333931';
+  assert.equal(encode(code),'10100011010100111010111101111010001001011001101010100001010000101000010111010010000101100110101');
+  const svg=label({code,name:'<товар&>'},37.29,true).svg;
+  assert.ok(svg.includes('&lt;товар&amp;&gt;'));
+  assert.ok(svg.includes('30.69mm'));
+});
+test('Excel header, duplicate and invalid check digit',()=>{
+  const values=['EAN-13','400638133393','4006381333931','4006381333939'];
+  const {rows,errors}=readRows({eachRow:fn=>values.forEach((v,i)=>fn({getCell:n=>({text:n===1?v:'Товар',value:v})},i+1))});
+  assert.equal(rows.length,1);
+  assert.match(errors[0],/Строка 3 · Повтор/);
+  assert.match(errors[1],/Строка 4 · Неверная/);
+});
+test('A4 pagination and copy counts',()=>{
+  const l=label({code:'4006381333931',name:'Товар'},37.29,true);
+  const pages=layout([l,l],50);
+  assert.ok(pages.length>1);
+  assert.equal(pages.flat().length,100);
+  for(const {x,y} of pages.flat())assert.ok(x>=0&&y>=0&&x+l.width<=210&&y+l.height<=297);
+});

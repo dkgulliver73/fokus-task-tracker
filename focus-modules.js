@@ -12,7 +12,14 @@ function resetLibrarySelection(){librarySelectionMode=false;librarySelectedIds.c
 async function setMode(next,{persist=true}={}){if(mode==='library'&&next!=='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=next;if(persist)localStorage.setItem('focus_module_view',next);document.body.classList.toggle('module-mode',!!mode);document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.module===mode));if(mode)await render();}
 document.querySelectorAll('[data-module]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.module)));
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{if(mode==='library'){stopLibraryRealtime();resetLibrarySelection()}if(mode==='shops')leaveShops();mode=null;localStorage.removeItem('focus_module_view');document.body.classList.remove('module-mode');$('.topbar h1').textContent=b.dataset.view==='done'?'Выполненные':b.dataset.view==='inbox'?'Входящие':'Задачи';document.querySelectorAll('[data-module]').forEach(x=>x.classList.remove('active'));setTimeout(()=>window.render?.(),0)}));
-async function render(){if(!mode)return;const requested=mode;if(needAuth())return;$('.topbar h1').textContent=mode==='library'?'Библиотека':mode==='shops'?'Магазины':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else if(mode==='shops')await loadShops();else await loadVault(requested);}
+async function render(){if(!mode)return;const requested=mode;if(needAuth())return;
+if(mode==='barcodes'){
+  $('.topbar h1').textContent='Штрихкоды';
+  const board=$('#board');
+  if(!board.querySelector('.ean-shell'))window.FocusBarcodes.mount(board,toast);
+  return;
+}
+$('.topbar h1').textContent=mode==='library'?'Библиотека':mode==='shops'?'Магазины':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else if(mode==='shops')await loadShops();else await loadVault(requested);}
 
 let shopRequest=0, hideShopPassword=null, shopFilter='';
 const shopCities={'64':'Балаково','73':'Ульяновск'};
@@ -406,6 +413,6 @@ function dbError(e){renderMessage('Модули ещё не подключены
 window.addEventListener('focus-auth-change',()=>{leaveShops();stopLibraryRealtime();const keepSession=vaultSessionMatchesUser();clearVaultMemory();if(!keepSession)clearVaultSession();closeDialog();if(mode)render()});window.addEventListener('pagehide',()=>{leaveShops();stopLibraryRealtime();clearVaultMemory()});window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='vault'&&!vaultKey)render();if(e.persisted&&mode==='library')loadLibrary();if(e.persisted&&mode==='shops')render()});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='library')queueLibraryRefresh()});window.addEventListener('focus',()=>{if(mode==='library')queueLibraryRefresh()});
 ['pointerdown','keydown'].forEach(type=>document.addEventListener(type,()=>{if(mode==='vault'&&vaultKey)armLock()},{passive:true}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&vaultDrag)cancelVaultDrag()});
-async function restore(){const saved=localStorage.getItem('focus_module_view');if(saved!=='library'&&saved!=='vault'&&saved!=='shops')return false;await setMode(saved,{persist:false});return true}
+async function restore(){const saved=localStorage.getItem('focus_module_view');if(saved!=='library'&&saved!=='vault'&&saved!=='shops'&&saved!=='barcodes')return false;await setMode(saved,{persist:false});return true}
 window.FocusModules={active:()=>!!mode,render,setMode,restore};
 })();

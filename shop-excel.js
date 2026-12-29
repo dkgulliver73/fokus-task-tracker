@@ -85,5 +85,5 @@ async function workbook(rows,includePasswords){
   sheet.autoFilter={from:'A1',to:includePasswords?'C1':'B1'};
   return book.xlsx.writeBuffer();
 }
-window.ShopExcel={inspect,workbook,ipKey};
+window.ShopExcel={inspect,workbook,ipKey,engine};
 })();
