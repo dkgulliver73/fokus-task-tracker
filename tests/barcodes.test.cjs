@@ -56,14 +56,25 @@ test('Catalog searches alternate codes and prioritizes exact product IDs over pa
  assert.equal(findProducts(rows,'').length,30);
 });
 test('LK paste preserves order, leading zeroes and original Excel line numbers',()=>{
-  const {resolveList}=new Function('window',src+';return window.FocusBarcodes')({});
+  const {resolveInput}=new Function('window',src+';return window.FocusBarcodes')({});
   const items=new Map([['04',{id:'04',name:'Вафли',code:'4607015230444'}],['20699',{id:'20699',name:'Лимонад',code:'4600831000383'}]]);
   items.set('7',{...items.get('04'),id:'7'});
-  const {found,missing,duplicates}=resolveList('Код товара\tНазвание\r\n20699\tА\r\n\r\n04\tБ\r\n4\r\n 20699 \r\n7\r\n20699\r\n',items);
+  const {rows:found,errors:missing,duplicates}=resolveInput('Код товара\tНазвание\r\n20699\tА\r\n\r\n04\tБ\r\n4\r\n 20699 \r\n7\r\n20699\r\n',{ids:items,codes:new Map(),names:new Map()});
   assert.deepEqual(found.map(r=>r.id),['20699','04']);
   assert.equal(duplicates,3);
   assert.equal(layout(found.map(r=>label(r,37.29,true)),2).flat().length,4);
-  assert.deepEqual(missing,['Строка 5 · 4']);
+  assert.match(missing[0],/^Строка 5 · 4/);
   found[0].code='other';
   assert.equal(items.get('20699').code,'4600831000383');
+});
+test('Unified input resolves IDs, names, secondary codes and manual EAN in one queue',()=>{
+ const {resolveInput,catalogIndex}=new Function('window',src+';return window.FocusBarcodes')({});
+ const idx=catalogIndex([{id:'20699',name:'Лимонад',code:'4600831000383',options:['4600831000383','0123456789012']}]);
+ const result=resolveInput('20699\nЛИМОНАД\n0123456789012\n400638133393\nнет',idx);
+ assert.deepEqual(result.rows.map(r=>r.code),['4600831000383','0123456789012','4006381333931']);
+ assert.equal(result.duplicates,1);
+ assert.equal(result.errors.length,1);
+ assert.equal(result.rows[1].name,'Лимонад');
+ assert.equal(resolveInput('4600831000386',idx).correct,'4600831000383');
+ assert.equal(resolveInput('лимон',idx).rows.length,0);
 });

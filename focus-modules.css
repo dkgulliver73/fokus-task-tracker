@@ -110,35 +110,7 @@ html:not([data-theme="light"]) #shopGrid .vault-field-label{color:#d5bda9}
   #shopGrid .shop-group{padding-right:0}
   #shopGrid .shop-group:nth-child(2){border-left:0;border-top:1px solid var(--accent);padding:18px 0 0}
 }
-.ean-shell{max-width:1080px}
-.ean-shell [hidden]{display:none!important}
-.ean-switch,.ean-line,.ean-options,#eanPager,#eanActions,.ean-form .ean-tick{display:flex;align-items:center;gap:9px}
-.ean-line{justify-content:space-between}
-.ean-switch{padding:4px;gap:3px;background:var(--side);border:1px solid var(--line);border-radius:12px}
-.ean-switch button{border:1px solid transparent;background:none;color:inherit;padding:9px 14px;border-radius:9px;font-weight:600}
-.ean-switch button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-hover)}
-.ean-columns{display:grid;grid-template-columns:minmax(305px,.85fr) minmax(0,1.3fr);gap:18px}
-.ean-columns .module-card{padding:21px;min-width:0;display:flex;flex-direction:column;gap:18px;transform:none!important;cursor:default}
-.ean-form label{display:grid;flex:1;min-width:0;gap:8px;font-size:14px;font-weight:550}
-.ean-form .module-input{width:100%;height:44px;font-size:16px;min-width:0}
-#eanCode{font:600 19px ui-monospace,monospace;letter-spacing:.07em}
-.ean-form p,#eanMeasure,#eanStatus,#eanCheck,#eanReport,#eanPager{font-size:13px;line-height:1.55;color:inherit;opacity:.86;margin:0;overflow-wrap:anywhere}
-#eanCheck{margin:7px 0 16px}
-.ean-shell [data-action="correct"]:not([hidden]){margin:0 0 16px;color:var(--accent);font-weight:700}
-#eanPaper span{max-width:36ch;line-height:1.55}
-#eanBatch p,#eanReport{margin:10px 0}
-#eanReport details{max-height:160px;overflow:auto;cursor:pointer}
-.ean-shell .ean-error{color:#ffac93!important}
-html[data-theme=light] .ean-shell .ean-error{color:#a32214!important}
-.ean-tick input{width:18px;height:18px;accent-color:var(--accent)}
-#eanPaper:not(:has(svg)){background:#323232;color:#dcc7b3;border:1px dashed #736356}
-#eanPaper{grid-template-columns:minmax(0,1fr);background:white;color:#69625d;border-radius:12px;min-height:245px;flex:1;display:grid;place-items:center;padding:16px;text-align:center}
-#eanPaper svg{width:min(100%,360px);height:auto;max-height:280px}
-#eanActions,#eanPager{justify-content:center;flex-wrap:wrap}
-#eanActions button{min-height:39px}
-#eanStatus{text-align:center;white-space:pre-wrap}
 #eanPrint{display:none}
-@media(max-width:980px){.ean-columns{grid-template-columns:1fr}.ean-shell .module-hero{align-items:flex-start;flex-direction:column}.ean-columns .module-card{padding:16px;gap:13px}#eanPaper{min-height:160px}}
 @media(max-width:620px){
   html body aside .nav:has([data-module="barcodes"]){grid-template-columns:repeat(8,minmax(46px,1fr))!important;overflow-x:auto}
   .nav button[data-module="barcodes"]:before{content:"";background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 4px,currentColor 4px 5px,transparent 5px 7px)}
@@ -151,30 +123,72 @@ html[data-theme=light] .ean-shell .ean-error{color:#a32214!important}
   #eanPrint section:last-child{break-after:auto}
   #eanPrint section div{position:absolute}
 }
-#eanFilter{display:grid;gap:10px;margin-top:12px}
-#eanMultiLabel{display:flex;align-items:center;font-size:13px}
-#eanMulti{accent-color:var(--accent)}
-#eanChoose{display:grid;grid-template-columns:minmax(0,1fr) 166px;align-items:center;gap:12px}
-#eanItem{font-weight:600;line-height:19px;height:38px;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin}
-#eanChoose select{width:100%;min-width:0;height:38px;padding:0 10px;font:14px ui-monospace,monospace;font-variant-numeric:tabular-nums}
-#eanChoose select:disabled{appearance:none;opacity:1;color:inherit;cursor:default;background-image:none}
-#eanPager span{min-width:11ch;text-align:center;font-variant-numeric:tabular-nums}
-#eanPaper:has(svg){min-height:312px}
-@media(max-width:620px){
-  #eanChoose{grid-template-columns:minmax(0,1fr);gap:8px}
-  #eanPaper:has(svg){min-height:clamp(180px,72vw,312px)}
+.module-mode #board:has(.ean-shell){padding:18px 24px 24px;min-height:0}
+.module-shell.ean-shell{max-width:none;width:100%;margin:0;padding:0;display:grid;grid-template-rows:auto 1fr;gap:14px;min-height:100%}
+.ean-shell [hidden]{display:none!important}
+.ean-bar,.ean-tools,.ean-line,#eanPager,.ean-tick{display:flex;align-items:center;gap:9px}
+.ean-bar,.ean-line{justify-content:space-between}
+.ean-bar,.ean-tools{flex-wrap:wrap}
+.ean-bar strong,.ean-line strong{font-size:16px;letter-spacing:-.02em}
+.ean-bar strong{margin-right:8px}
+.ean-columns{display:grid;grid-template-columns:minmax(265px,.83fr) minmax(295px,1.15fr) minmax(380px,1.22fr);gap:16px}
+.ean-columns .module-card{display:flex;flex-direction:column;gap:14px;min-width:0;padding:clamp(16px,1.25vw,24px);cursor:default;transform:none!important}
+.ean-line{min-height:32px}
+.ean-shell :is(input,textarea,select).module-input{width:100%;min-width:0;font-size:15px}
+.ean-shell :is(button,input,textarea,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ean-shell [data-action=clear]{color:inherit;background:transparent;border:0;padding:5px;font-size:13px}
+.ean-shell [data-action=clear]:hover{color:var(--accent)}
+.ean-shell #eanIds{height:clamp(170px,33dvh,460px);min-height:125px;resize:vertical;padding:13px;line-height:1.55;font-family:inherit}
+#eanHelp,#eanInfo,#eanMeasure,#eanStatus,#eanCount,.ean-guide,#eanImport,#eanSkipped,#eanPager{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#eanHelp,#eanInfo,#eanMeasure,#eanCount,.ean-guide{opacity:.82}
+#eanSummary{font-size:14px;font-weight:650}
+#eanSkipped summary,.ean-guide summary{cursor:pointer}
+#eanSkipped summary{color:var(--accent-hover)}
+#eanSkipped pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:135px;overflow:auto}
+.ean-guide{margin-top:auto;border-top:1px solid var(--line);padding-top:14px}
+#eanImport{display:grid;gap:9px}
+#eanHits{flex:1 1 0;min-height:365px;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+#eanHits button{display:grid;text-align:left;width:100%;background:transparent;color:inherit;border:1px solid transparent;border-bottom-color:var(--line);padding:13px;gap:6px;overflow-wrap:anywhere;font-size:14px;line-height:1.35;font-weight:600}
+#eanHits small{font-size:13px;font-variant-numeric:tabular-nums;font-weight:400;opacity:.8}
+#eanHits button:is(:hover,[aria-pressed=true]){background:var(--accent-soft);border-color:var(--accent);border-radius:10px}
+#eanHits button:focus-visible{outline-offset:-3px}
+#eanChoose{display:grid;grid-template-columns:minmax(0,1fr) 161px;gap:10px;align-items:center}
+#eanItem{height:42px;line-height:21px;font-size:14px;font-weight:600;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin}
+#eanChoose select{height:38px;padding:0 8px;font:14px ui-monospace,monospace}
+#eanChoose select:disabled{appearance:none;opacity:1;color:inherit;background-image:none}
+#eanPaper{flex:1 1 0;min-height:clamp(220px,32dvh,370px);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;background:white;border-radius:12px;padding:14px;text-align:center}
+#eanPaper:not(:has(svg)){background:var(--side);border:1px dashed var(--line)}
+#eanPaper svg{width:100%;height:100%;max-width:530px;max-height:420px}
+#eanPager,.ean-result .ean-tools{justify-content:center}
+#eanPager span{text-align:center;min-width:11ch;font-variant-numeric:tabular-nums}
+#eanPager button{width:36px;font-size:20px;padding:0}
+.ean-settings{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
+.ean-settings label{display:grid;min-width:0;gap:6px;font-size:13px}
+.ean-tick{font-size:14px}
+.ean-shell input[type=checkbox]{accent-color:var(--accent);width:17px;height:17px}
+#eanStatus{text-align:center}
+#eanActions button{flex:1 0 auto;min-height:42px}
+@media(max-width:1250px){
+  .ean-columns{grid-template-columns:minmax(0,1fr) minmax(350px,1.1fr);grid-template-rows:auto 1fr}
+  .ean-result{grid-area:1/2/3/3}
+  .ean-shell #eanIds{height:125px}
+  #eanHits{min-height:230px}
 }
-#eanInfo{margin:8px 0}
-#eanHits{display:grid;max-height:286px;overflow:auto;gap:4px;margin-top:10px}
-#eanHits button{display:grid;gap:4px;padding:9px 10px;text-align:left;background:transparent;color:inherit;border:1px solid transparent;border-radius:9px;font-size:13px;overflow-wrap:anywhere}
-#eanHits small{font-size:12px;opacity:.76}
-#eanHits button:hover,#eanHits button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
-#eanBatch [data-action=publish]{margin-bottom:8px}
-.ean-switch{flex-wrap:wrap}
-@media(max-width:620px){.ean-switch button{font-size:12px;padding:8px 6px}}
-#eanMode{width:fit-content;margin-bottom:16px}
-#eanList #eanIds{height:150px;min-height:90px;resize:vertical;padding:10px 12px;font:15px/1.5 ui-monospace,monospace}
-#eanList p,#eanSummary,#eanSkipped,#eanAvailability{margin:10px 0;font-size:13px;line-height:1.55}
-#eanSummary{font-weight:650}
-#eanSkipped summary{cursor:pointer;color:var(--accent-hover)}
-#eanSkipped pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto}
+@media(max-width:930px){
+  .ean-columns{display:flex;flex-direction:column}
+  #eanHits{flex:auto;min-height:0;max-height:260px}
+  #eanPaper{flex:none;height:clamp(220px,69vw,340px)}
+}
+@media(max-width:520px){
+  #eanChoose{grid-template-columns:1fr}
+  .ean-bar .ean-tools{width:100%}
+  .ean-bar button{flex:1}
+  .ean-line strong{font-size:14px}
+}
+/* Keep the list and selection distinct from the shared card button theme. */
+.ean-shell #eanHits button{background:transparent!important;color:inherit!important;border-color:transparent transparent var(--line)!important}
+.ean-shell #eanHits button:is(:hover,[aria-pressed=true]){background:var(--accent-soft)!important;border-color:var(--accent)!important}
+.ean-shell #eanActions .primary{background:var(--accent)!important;border-color:var(--accent)!important;color:white!important}
+.ean-shell #eanActions .primary:hover{background:var(--accent-hover)!important}
+.ean-shell .ean-form button[data-action=clear]{background:transparent!important;border-color:transparent!important}
+@media(min-width:931px){#eanHits{height:0}}
