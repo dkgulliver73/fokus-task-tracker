@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const src=require('node:fs').readFileSync(require.resolve('../barcodes.js'),'utf8');
-const {validate,encode,label,layout,readRows}=new Function('window',src+';return window.FocusBarcodes')({});
+const {validate,encode,label,layout,readRows,findProducts}=new Function('window',src+';return window.FocusBarcodes')({});
 test('EAN-13 checksum and leading zero',()=>{
   assert.equal(validate('400638133393').code,'4006381333931');
   assert.equal(validate('0 123456 789012').code,'0123456789012');
@@ -45,4 +45,13 @@ test('Product register groups nonadjacent lines and selects only existing valid 
  assert.deepEqual(rows.map(r=>[r.id,r.code]),[['20699','4600831000383'],['4','4607015230444']]);
  assert.deepEqual(rows[1].options,['4607015230444','0123456789012']);
  assert.equal(errors.length,3);
+});
+test('Catalog searches alternate codes and prioritizes exact product IDs over partial matches',()=>{
+ const rows=Array.from({length:60},(_,i)=>({id:'55'+i,name:'Товар',options:['4006381333931']}));
+ const item={id:'55',name:'Вода газированная Лимонад',options:['4607015230444','0123456789012']};
+ rows.push(item);
+ assert.equal(findProducts(rows,'55')[0],item);
+ assert.deepEqual(findProducts(rows,'0123456789012'),[item]);
+ assert.deepEqual(findProducts(rows,'лимонад ВОДА'),[item]);
+ assert.equal(findProducts(rows,'').length,30);
 });

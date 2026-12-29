@@ -84,7 +84,7 @@ function readRows(sheet){
       catalog=header||c.value!=null;
       if(header||(!catalog&&/^(ean([\s-]?13)?|штрих[ -]?код|код|gtin([\s-]?13)?)$/i.test(input)))return;
     }
-    if(++count>100000)throw RangeError('До 100 000 строк за одну загрузку');
+    if(++count>500000)throw RangeError('До 500 000 строк за одну загрузку');
     if(catalog){
       if(!input){errors.push('Строка '+n+' · Нет кода товара');return}
       if(!groups.has(input))groups.set(input,{id:input,name,codes:new Set()});
@@ -116,7 +116,7 @@ async function importFile(file){
     await book.xlsx.load(bytes);
     return readRows(book.worksheets[0]);
   }
-  const worker=new Worker('./barcode-import-worker.js?v=1');
+  const worker=new Worker('./barcode-import-worker.js?v=2');
   try{
     return await new Promise((resolve,reject)=>{
       worker.onmessage=({data})=>data.failure?reject(Error(data.failure)):resolve(data);
@@ -169,14 +169,31 @@ function printLabels(labels,pages){
   window.addEventListener('afterprint',()=>root.remove(),{once:true});
   window.print();
 }
+function findProducts(items,query){
+  const q=query.trim().toLowerCase(),terms=q.split(/\s+/);
+  const hits=[],exact=[];
+  for(const item of items){
+    if(q&&(item.id===q||item.options.includes(q)))exact.push(item);
+    else if(hits.length<30&&(!q||item.id.includes(q)||item.options.some(c=>c.includes(q))||
+      terms.every(term=>item.name.toLowerCase().includes(term))))hits.push(item);
+    if((!q&&hits.length===30)||exact.length===30)break;
+  }
+  return exact.concat(hits).slice(0,30);
+}
 function mount(board,toast){
   board.innerHTML=`<div class="module-shell ean-shell">
     <div class="module-hero"><div><div class="module-kicker">EAN-13</div><h2>Штрихкоды</h2></div>
-      <div class="ean-switch"><button aria-pressed="true" data-tab="single">Один код</button><button aria-pressed="false" data-tab="batch">Список Excel</button></div>
+      <div class="ean-switch"><button aria-pressed="true" data-tab="catalog">Справочник</button><button aria-pressed="false" data-tab="single">Один код</button><button aria-pressed="false" data-tab="batch">Список Excel</button></div>
     </div>
     <div class="ean-columns">
       <section class="module-card ean-form">
-        <div id="eanSingle">
+        <div id="eanCatalog">
+          <label>Найти товар<input class="module-input" id="eanLookup" type="search" placeholder="Код товара, название или EAN-13" autocomplete="off"></label>
+          <p role="status" id="eanInfo"></p>
+          <button class="module-button" data-action="reload" hidden>Обновить</button>
+          <div id="eanHits"></div>
+        </div>
+        <div id="eanSingle" hidden>
           <label>Штрихкод<input id="eanCode" class="module-input" type="text" inputmode="numeric" autocomplete="off" placeholder="12 или 13 цифр"></label>
           <div id="eanCheck" role="status"></div>
           <button type="button" class="module-button" data-action="correct" hidden></button>
@@ -184,9 +201,10 @@ function mount(board,toast){
         </div>
         <div id="eanBatch" hidden>
           <strong>Первый лист .xlsx</strong>
-          <p>A — код товара, B — наименование, C — штрих-код. Для каждого товара выберем первый верный EAN-13 из файла. До 100 000 строк, 25 МБ.</p><p>Также можно загрузить прежний формат из двух столбцов — штрихкод и название.</p>
+          <p>A — код товара, B — наименование, C — штрих-код. Для каждого товара выберем первый верный EAN-13 из файла. До 500 000 строк, 25 МБ.</p><p>Также можно загрузить прежний формат из двух столбцов — штрихкод и название.</p>
           <input type="file" id="eanFile" accept=".xlsx" hidden><button class="module-button" data-action="file">Выбрать файл</button>
           <div id="eanReport" role="status"></div>
+          <button class="module-button" data-action="publish" hidden>Сохранить в справочник Focus</button>
           <button class="module-button" data-action="excel" hidden>Скачать весь результат Excel</button>
           <div id="eanFilter" hidden>
             <input id="eanSearch" class="module-input" type="search" aria-label="Поиск товара" placeholder="Код, название или штрихкод">
@@ -222,6 +240,49 @@ function mount(board,toast){
   let batch=false,rows=[],index=0,labels=[],pages=[],busy=false;
   let all=[],errors=[],filtered=[],catalog=false;
   const size=100;
+  const {client,user}=window.FocusModulesContext(),owner=user.id;
+  root.dataset.owner=owner;
+  const storage=client.storage.from('focus-catalogs'),path=owner+'/products.gz';
+  const active=()=>root.isConnected&&window.FocusModulesContext().user?.id===owner;
+  let browsing=true,products=[],matches=[],selected=null,request=0,timer;
+  function lookup(){
+    const query=get('Lookup').value.trim();
+    matches=findProducts(products,query);
+    const match=matches[0];
+    selected=match?{...match,code:match.options.includes(query)?query:match.code}:null;
+    get('Hits').innerHTML=matches.map((r,i)=>'<button type="button" data-hit="'+i+'" aria-pressed="'+(i===0)+'">'+escapeText(r.name)+'<small>'+escapeText(r.id)+' · '+(r.options.includes(query)?query:r.code)+'</small></button>').join('');
+    get('Hits').scrollTop=0;
+    paint();
+  }
+  async function loadCatalog(){
+    const seq=++request;
+    get('Info').textContent='Загружаем справочник…';action('reload').hidden=true;
+    try{
+      const {data,error}=await storage.download(path);
+      if(error)throw error;
+      const decoded=await new Response(data.stream().pipeThrough(new DecompressionStream('gzip'))).json();
+      if(seq!==request||!active())return;
+      products=decoded.rows;
+      get('Info').textContent=products.length.toLocaleString('ru-RU')+' товаров · Показаны первые 30 совпадений';
+      lookup();
+    }catch(err){
+      if(seq===request)get('Info').textContent=String(err.statusCode)==='404'?'Загрузите справочник через «Список Excel».':'Не удалось загрузить справочник. Повторите попытку.';
+    }finally{if(seq===request)action('reload').hidden=false}
+  }
+  async function publish(){
+    if(!active()||!catalog||!all.length||!confirm('Заменить справочник на всех устройствах? Будет сохранено товаров — '+all.length+'.'))return;
+    busy=true;action('publish').disabled=action('file').disabled=true;
+    try{
+      const blob=await new Response(new Blob([JSON.stringify({rows:all,errors})]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+      if(!active())return;
+      const {error}=await storage.upload(path,blob,{upsert:true,contentType:'application/gzip',cacheControl:'0'});
+      if(error)throw error;
+      request++;products=all.map(r=>({...r}));action('reload').hidden=false;
+      get('Info').textContent=products.length.toLocaleString('ru-RU')+' товаров · Показаны первые 30 совпадений';
+      get('Lookup').value='';lookup();toast('Справочник сохранён','success');
+    }catch{toast('Не удалось сохранить справочник. Повторите попытку.')}
+    finally{busy=false;action('publish').disabled=action('file').disabled=false;paint()}
+  }
   function selectPart(){
     const start=Number(get('Part').value)||0;
     rows=filtered.slice(start,start+size);index=0;paint();
@@ -242,20 +303,20 @@ function mount(board,toast){
     correct.hidden=!code.suggestion;
     correct.textContent=code.suggestion?'Использовать '+code.suggestion:'';
     msg.classList.toggle('ean-error',!!entered&&!!code.error);
-    const data=batch?rows:code.error?[]:[{...code,name:get('Name').value.trim()}];
+    const data=browsing?(selected?[selected]:[]):batch?rows:code.error?[]:[{...code,name:get('Name').value.trim()}];
     const width=get('Width').valueAsNumber,copies=get('Copies').valueAsNumber;
     const problem=!(width>=30&&width<=74)?'Ширина от 30 до 74 мм':
       !Number.isInteger(copies)||copies<1||copies>100?'От 1 до 100 копий':data.length*copies>2000?'До 2 000 этикеток за раз. Уменьшите число копий.':'';
     labels=problem?[]:data.map(row=>({...label(row,width,get('Digits').checked),code:row.code}));
     pages=labels.length?layout(labels,copies):[];
-    const row=batch&&rows[index];
+    const row=browsing?selected:batch&&rows[index];
     get('Item').hidden=!row?.id;
     get('Item').textContent=row?.id?row.id+' · '+row.name:'';
     get('Choose').hidden=!(row?.options?.length>1);
     if(!get('Choose').hidden)get('Options').replaceChildren(...row.options.map(c=>new Option(c,c,false,c===row.code)));
     const current=labels[index];
     get('Measure').textContent=current?[width,current.height].map(n=>Number(n.toFixed(2)).toLocaleString('ru-RU')).join(' × ')+' мм':'';
-    get('Paper').innerHTML=current?current.svg:'<span>'+(problem||(batch?(all.length?'Нет совпадений':errors.length?'Нет валидных кодов':'Загрузите список Excel'):code.suggestion?'Сверьте первые 12 цифр с товаром. Если они верны, примените предложенный номер.':entered?'Проверьте код':'Введите код товара'))+'</span>';
+    get('Paper').innerHTML=current?current.svg:'<span>'+(problem||(browsing?(products.length?'Товар не найден':'Выберите товар из справочника'):batch?(all.length?'Нет совпадений':errors.length?'Нет валидных кодов':'Загрузите список Excel'):code.suggestion?'Сверьте первые 12 цифр с товаром. Если они верны, примените предложенный номер.':entered?'Проверьте код':'Введите код товара'))+'</span>';
     get('Pager').hidden=labels.length<2;
     get('Pager').querySelector('span').textContent=(index+1)+' из '+labels.length;
     action('prev').disabled=index===0;action('next').disabled=index>=labels.length-1;
@@ -267,16 +328,17 @@ function mount(board,toast){
   }
   root.oninput=e=>{
     if(busy||e.target===get('File'))return;
+    if(e.target===get('Lookup')){clearTimeout(timer);selected=null;get('Hits').replaceChildren();paint();timer=setTimeout(lookup,180);return}
     if(e.target===get('Search')||e.target===get('Multi'))return filter();
     if(e.target===get('Part'))return selectPart();
-    if(e.target===get('Options'))rows[index].code=e.target.value;
+    if(e.target===get('Options'))(browsing?selected:rows[index]).code=e.target.value;
     paint();
   };
   get('File').onchange=async e=>{
     const file=e.target.files[0];if(!file)return;
     const report=get('Report');
     all=[];errors=[];get('Search').value='';get('Multi').checked=false;
-    get('Filter').hidden=action('excel').hidden=true;
+    get('Filter').hidden=action('publish').hidden=action('excel').hidden=true;
     filter();report.textContent='Читаем файл…';action('file').disabled=true;
     try{
       if(!/\.xlsx$/i.test(file.name)||file.size>25*1024*1024){report.textContent='Выберите файл .xlsx до 25 МБ';return}
@@ -285,7 +347,7 @@ function mount(board,toast){
       const multi=all.filter(r=>r.options?.length>1).length;
       report.innerHTML='<p>'+escapeText(file.name)+'</p>'+(catalog?'Товаров с EAN-13 · '+all.length+' · С несколькими кодами · '+multi:'Принято · '+all.length+' · Дополнено до 13 цифр · '+all.filter(r=>r.calculated).length);
       if(errors.length)report.innerHTML+='<details><summary>Пропущено · '+errors.length+'</summary>'+errors.slice(0,100).map(s=>'<p class="ean-error">'+escapeText(s)+'</p>').join('')+(errors.length>100?'Показаны первые 100':'')+'</details>';
-      action('excel').hidden=!catalog;
+      action('excel').hidden=!catalog;action('publish').hidden=!catalog||!all.length;
       get('Filter').hidden=!all.length;
       get('MultiLabel').hidden=!multi;
       filter();
@@ -295,11 +357,19 @@ function mount(board,toast){
   root.onclick=async e=>{
     const b=e.target.closest('button');if(!b||busy)return;
     if(b.dataset.tab){
-      batch=b.dataset.tab==='batch';index=0;
+      browsing=b.dataset.tab==='catalog';batch=b.dataset.tab==='batch';index=0;
       root.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
-      get('Single').hidden=batch;get('Batch').hidden=!batch;paint();return;
+      get('Catalog').hidden=!browsing;get('Single').hidden=batch||browsing;get('Batch').hidden=!batch;paint();return;
     }
     const op=b.dataset.action;
+    if(op==='reload')return loadCatalog();
+    if(op==='publish')return publish();
+    if(b.dataset.hit!==undefined){
+      const item=matches[Number(b.dataset.hit)],q=get('Lookup').value.trim();
+      selected={...item,code:item.options.includes(q)?q:item.code};
+      for(const btn of get('Hits').children)btn.setAttribute('aria-pressed',String(btn===b));
+      paint();return;
+    }
     if(op==='correct'){
       const input=get('Code'),{suggestion}=validate(input.value);
       if(suggestion){input.value=suggestion;paint();input.focus()}
@@ -336,7 +406,7 @@ function mount(board,toast){
     }catch{toast(op==='copy'?'Браузер не разрешил копирование. Скачайте PNG.':'Не удалось подготовить файл. Повторите попытку.')}
     finally{busy=false;enabled.forEach(el=>el.disabled=false);paint()}
   };
-  paint();
+  paint();loadCatalog();
 }
-window.FocusBarcodes={mount,validate,encode,label,readRows,layout};
+window.FocusBarcodes={findProducts,mount,validate,encode,label,readRows,layout};
 })();

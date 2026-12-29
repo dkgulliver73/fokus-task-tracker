@@ -16,7 +16,7 @@ async function render(){if(!mode)return;const requested=mode;if(needAuth())retur
 if(mode==='barcodes'){
   $('.topbar h1').textContent='Штрихкоды';
   const board=$('#board');
-  if(!board.querySelector('.ean-shell'))window.FocusBarcodes.mount(board,toast);
+  if(board.querySelector('.ean-shell')?.dataset.owner!==uid())window.FocusBarcodes.mount(board,toast);
   return;
 }
 $('.topbar h1').textContent=mode==='library'?'Библиотека':mode==='shops'?'Магазины':'Доступы';$('#board').innerHTML='<div class="module-shell"><div class="module-empty"><h3>Загружаем…</h3></div></div>';if(mode==='library')await loadLibrary(requested);else if(mode==='shops')await loadShops();else await loadVault(requested);}

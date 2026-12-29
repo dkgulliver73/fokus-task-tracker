@@ -1,5 +1,5 @@
 self.window=self;
-importScripts('./vendor/exceljs-4.4.0.min.js','./barcodes.js?v=3');
+importScripts('./vendor/exceljs-4.4.0.min.js','./barcodes.js?v=4');
 self.onmessage=async({data})=>{
   try{
     const book=new ExcelJS.Workbook();
