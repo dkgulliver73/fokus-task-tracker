@@ -78,3 +78,13 @@ test('Unified input resolves IDs, names, secondary codes and manual EAN in one q
  assert.equal(resolveInput('4600831000386',idx).correct,'4600831000383');
  assert.equal(resolveInput('лимон',idx).rows.length,0);
 });
+test('Rubik wraps Cyrillic product names without stretching the letters or moving bars horizontally',()=>{
+  const context={};
+  new Function('window',require('node:fs').readFileSync(require.resolve('../vendor/rubik-label.js'),'utf8'))(context);
+  const api=new Function('window',src+';return window.FocusBarcodes')(context);
+  const sample=api.label({name:'Черева свиная ДЛЯ КОЛБАС Калибр 34-36мм Категория А 5м пучок',code:'4640379403192'},37.29,true);
+  assert.equal((sample.svg.match(/translate\(56\.5 /g)||[]).length,2);
+  assert.doesNotMatch(sample.svg,/textLength|spacingAndGlyphs/);
+  assert.match(sample.svg,/M11 19h1v75/);
+  assert.equal(api.label({name:'Молоко',code:'4640379403192'},37.29,true).height,30.69);
+});

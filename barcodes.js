@@ -19,9 +19,52 @@ function encode(code){
     '01010'+[...code.slice(7)].map(c=>right[c]).join('')+'101';
 }
 const escapeText=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Lay out the title in font units so preview, SVG and raster exports agree.
+function productTitle(name){
+  if(!name)return {offset:0,svg:''};
+  const glyphs=window.FocusLabelGlyphs;
+  const chars=Array.from(name.trim().replace(/\s+/g,' '));
+  const advance=c=>glyphs?.[c]?.[0]??1000;
+  const measure=line=>line.reduce((w,c)=>w+advance(c),0);
+  let lines,size;
+  for(size=6.4;size>0;size=+(size-.2).toFixed(1)){
+    const maxWidth=103000/size;
+    lines=[];
+    let line=[];
+    for(const word of chars.join('').split(' ')){
+      const letters=Array.from(word);
+      if(line.length&&measure(line)+advance(' ')+measure(letters)>maxWidth){
+        lines.push(line);line=[];
+      }
+      if(line.length)line.push(' ');
+      for(const c of letters){
+        if(measure(line)+advance(c)>maxWidth){lines.push(line);line=[]}
+        line.push(c);
+      }
+    }
+    if(line.length)lines.push(line);
+    if(lines.length<=2||size<=5.4)break;
+  }
+  const step=size*1.22;
+  const offset=Math.max(13,Math.ceil(5+lines.length*step));
+  const scale=size/1000;
+  const content=lines.map((line,i)=>{
+    const y=+(2.6+size*.86+i*step).toFixed(2);
+    if(!glyphs)return '<text x="56.5" y="'+y+'" font-size="'+size+'" font-weight="600">'+escapeText(line.join(''))+'</text>';
+    let x=-measure(line)/2;
+    const paths=line.map(c=>{
+      const glyph=glyphs[c];
+      const shape=glyph?(glyph[1]?'<path transform="translate('+x+')" d="'+glyph[1]+'"/>':''):
+        '<text x="'+(x+500)+'" transform="scale(1 -1)" font-size="900">'+escapeText(c)+'</text>';
+      x+=advance(c);return shape;
+    }).join('');
+    return '<g transform="translate(56.5 '+y+') scale('+scale+' -'+scale+')">'+paths+'</g>';
+  }).join('');
+  return {offset,svg:'<g><title>'+escapeText(name)+'</title>'+content+'</g>'};
+}
 function label(row,width,numbers){
   // 95 modules, with quiet zones of 11 modules on the left and 7 on the right.
-  const bits=encode(row.code),offset=row.name?13:0,h=offset+(numbers?80:75);
+  const bits=encode(row.code),{offset,svg:title}=productTitle(row.name),h=offset+(numbers?80:75);
   let bars='',text='';
   for(let i=0;i<bits.length;i++)if(bits[i]==='1'){
     const guard=i<3||i>=92||(i>=45&&i<=49);
@@ -31,11 +74,7 @@ function label(row,width,numbers){
     const x=i===0?5:i<=6?17.5+(i-1)*7:64.5+(i-7)*7;
     text+='<text x="'+x+'" y="'+(offset+79)+'" font-size="9.6">'+n+'</text>';
   });
-  if(row.name){
-    const chars=Array.from(row.name);
-    const fit=chars.length>19?' textLength="103" lengthAdjust="spacingAndGlyphs"':'';
-    text+='<text x="56.5" y="8.5" font-size="6.4" font-weight="bold"'+fit+'>'+escapeText(row.name)+'</text>';
-  }
+  text+=title;
   const height=Number((h*width/113).toFixed(4));
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'mm" height="'+height+'mm" viewBox="0 0 113 '+h+'" role="img" aria-label="EAN-13 '+row.code+'"><rect width="113" height="'+h+'" fill="white"/><path fill="black" shape-rendering="crispEdges" d="'+bars+'"/><g fill="black" text-anchor="middle" font-family="Arial, sans-serif">'+text+'</g></svg>';
   return {svg,width,height,h};
